@@ -1,0 +1,194 @@
+data:
+  train_path: data/raw/train.csv
+  test_path: data/raw/test.csv
+  clientes_path: data/raw/clientes.csv
+  target_classification: repeat_purchase_90d
+  target_regression: spend_next_90d
+  drop_columns: [random_noise]            
+
+model:
+  type: "hist_gradient_boosting"  
+  params: {'max_iter': 100, 'random_state': 42} 
+  
+split:
+  test_size: 0.2
+  random_state: 42
+
+output:
+  results_dir: "results"  
+  scoreboard: "results/runs.csv"
+
+diagnostics:             
+  validity_rules:
+    Total a Pagar: {min: 0}
+    Total Bruto: {min: 0}
+    Total Liquido: {min: 0}
+    Total Imp_: {min: 0}
+    Total Portes: {min: 0}
+    Total Desc_ Global: {min: 0}
+    Total Desc_ Linha: {min: 0}
+    Custo: {min: 0}
+    prior_total_spend: {min: 0}
+    prior_mean_purchase_value: {min: 0}
+    prior_min_purchase_value: {min: 0}
+    prior_max_purchase_value: {min: 0}
+    spend_30d: {min: 0}
+    spend_90d: {min: 0}
+    spend_180d: {min: 0}
+    spend_365d: {min: 0}
+    N_ Detalhes: {min: 0}
+    invoice_count_current_purchase: {min: 0}
+    days_since_previous_purchase: {min: 0}
+    customer_tenure_days: {min: 0}
+    prior_purchase_count: {min: 0}
+    purchase_count_30d: {min: 0}
+    purchase_count_90d: {min: 0}
+    purchase_count_180d: {min: 0}
+    purchase_count_365d: {min: 0}
+    prior_mean_gap_days: {min: 0}    
+    prior_std_gap_days: {min: 0}
+    prior_std_purchase_value: {min: 0}      
+  redundant_columns: []
+  id_column: ID
+  customer_column: customer_id
+  abs_columns: [Total a Pagar, Total Bruto, Total Liquido, Total Imp_, Total Portes, Total Desc_ Global, Total Desc_ Linha, Custo, prior_total_spend, prior_mean_purchase_value, prior_min_purchase_value, prior_max_purchase_value, spend_30d, spend_90d, spend_180d, spend_365d]
+
+preprocessing:
+  # options: "onehot" | "ordinal" | "count" | "target"
+  encoder: "target"      # compact (1 column per feature) and informative; sklearn's version cross-fits, so no leak
+  # options: "none" | "standard" | "minmax" | "robust"
+  scaler: "robust"       # median/IQR: the few extreme counts (e.g. priors_count) don't set the scale for everyone
+  numeric_features:
+    - Total a Pagar
+    - Total Bruto
+    - Total Imp_
+    - Total Portes
+    - Total Desc_ Global
+    - Total Desc_ Linha
+    - Custo
+    - N_ Detalhes
+    - invoice_count_current_purchase
+    - days_since_previous_purchase
+    - customer_tenure_days
+    - prior_purchase_count
+    - prior_total_spend
+    - prior_mean_purchase_value
+    - prior_std_purchase_value
+    - prior_min_purchase_value
+    - prior_max_purchase_value
+    - prior_mean_gap_days
+    - prior_std_gap_days
+    - purchase_count_30d
+    - spend_30d
+    - purchase_count_90d
+    - spend_90d
+    - purchase_count_180d
+    - spend_180d
+    - purchase_count_365d
+    - spend_365d
+    - new_customer_flag
+    - single_purchase_flag
+  categorical_features: 
+    - payment_type
+    - salesperson
+    - commercial_zone
+    - transport_method
+    - warehouse
+    - document_series
+  mnar_indicator_sources: 
+    - prior_std_gap_days
+    - prior_mean_gap_days
+    - prior_std_purchase_value
+    - prior_mean_purchase_value
+    - prior_max_purchase_value
+    - prior_min_purchase_value
+    - days_since_previous_purchase
+  history_flag:
+    name: new_customer_flag            # 1 se TODAS as colunas abaixo estiverem em NaN ao mesmo tempo, senão 0
+    columns:
+    - prior_std_gap_days
+    - prior_mean_gap_days
+    - prior_std_purchase_value
+    - prior_mean_purchase_value
+    - prior_max_purchase_value
+    - prior_min_purchase_value
+    - days_since_previous_purchase
+  single_purchase_flag:
+    name: single_purchase_flag
+    std_column: prior_std_purchase_value
+  # seed for the target encoder's internal cross-fitting (week 4: sklearn's TargetEncoder)
+  random_state: 42
+  imputation:
+    numeric_strategy: "median"        
+    categorical_strategy: "most_frequent"   
+  add_engineered_features: true
+
+# Apartir daqui está o config do COMPAS
+
+cv:
+  n_splits: 5
+  shuffle: true
+  random_state: 42
+  scoring: "accuracy"
+  n_jobs: 1                                         # -1 = all CPU cores
+  metrics: ["accuracy", "balanced_accuracy", "precision", "recall", "f1", "fbeta_2", "roc_auc", "average_precision"]
+  selection_metric: "roc_auc"
+
+tuning:
+ enabled: true
+ n_trials: 30
+ n_splits: 5                                       # folds that score each candidate
+ random_state: 42                                  # seeds the sampler and those folds
+  # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
+ search_spaces:
+    decision_tree:
+      model__max_depth: {type: int, low: 1, high: 20}
+      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+      model__criterion: {type: categorical, choices: ["gini", "entropy"]}
+    logistic_regression:
+      # C as regularization strength: smaller = stronger regularization. Log-uniform because it can vary over orders of magnitude.  
+      model__C: {type: float, low: 0.0001, high: 100.0, log: true}
+    random_forest:
+      model__max_depth: {type: int, low: 2, high: 30}
+      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+      model__max_features: {type: categorical, choices: ["sqrt", 0.5, 1.0]}
+    oblique_random_forest:
+      model__estimator__tree__max_depth: {type: int, low: 2, high: 30}
+      model__estimator__tree__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+      model__estimator__project__n_components: {type: int, low: 3, high: 10}   # <= number of features
+    adaboost:
+      model__estimator__max_depth: {type: int, low: 1, high: 8}
+      model__n_estimators: {type: int, low: 25, high: 400, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 1.0, log: true}
+    gradient_boosting:
+      model__n_estimators: {type: int, low: 25, high: 500, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
+      model__max_depth: {type: int, low: 1, high: 6}
+      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
+      model__subsample: {type: float, low: 0.5, high: 1.0}
+    hist_gradient_boosting:
+      model__max_iter: {type: int, low: 25, high: 500, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
+      model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+      model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+      model__l2_regularization: {type: float, low: 0.000001, high: 10.0, log: true}
+    naive_bayes:
+      model__var_smoothing: {type: float, low: 0.000000000001, high: 0.1, log: true}
+    xgboost:
+      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__max_depth: {type: int, low: 1, high: 8}
+      model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+      model__subsample: {type: float, low: 0.5, high: 1.0}
+      model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+      model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+      model__reg_alpha: {type: float, low: 0.001, high: 10.0, log: true}
+      model__gamma: {type: float, low: 0.0, high: 5.0}
+
+feature_selection:
+  enabled: true
+  min_votes: 2                       
+  random_state: 42
+  search_space: # tuned together with the model when tuning is on
+    select__min_votes: {type: int, low: 1, high: 3}
+
