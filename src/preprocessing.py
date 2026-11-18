@@ -70,15 +70,24 @@ def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
     return pd.DataFrame(report_rows)
 
 def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
-    cols_check = ["prior_max_purchase_value", "prior_total_spend", "prior_mean_purchase_value"]
-    if all(c in df.columns for c in cols_check):
-        bad_max = (
-            (df["prior_max_purchase_value"] > df["prior_total_spend"]) | 
-            (df["prior_max_purchase_value"] < df["prior_mean_purchase_value"])
-        ) & df["prior_max_purchase_value"].notna()
-        
-        df.loc[bad_max, "prior_max_purchase_value"] = np.nan
-    return df
+    out = df.copy()
+
+    # prior_max_purchase_value
+    if "prior_max_purchase_value" in out.columns:
+        bad_max = pd.Series(False, index=out.index)
+        if "prior_total_spend" in out.columns:
+            bad_max |= (out["prior_max_purchase_value"] > out["prior_total_spend"] + 0.01)
+        if "prior_mean_purchase_value" in out.columns:
+            bad_max |= (out["prior_max_purchase_value"] < out["prior_mean_purchase_value"] - 0.01)
+        bad_max &= out["prior_max_purchase_value"].notna()
+        out.loc[bad_max, "prior_max_purchase_value"] = np.nan
+
+    # spend_365d
+    if "spend_365d" in out.columns and "prior_total_spend" in out.columns:
+        bad_spend = (out["spend_365d"] > out["prior_total_spend"] + 0.01) & out["spend_365d"].notna()
+        out.loc[bad_spend, "spend_365d"] = np.nan
+
+    return out
 
 
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
@@ -89,7 +98,7 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
     out = df.copy()
 
-    out['purchase_date'] = pd.to_datetime(out['purchase_date'], format='%Y-%m-%d')
+    out['purchase_date'] = pd.to_datetime(out['purchase_date'], format='%Y-%m-%d', errors='coerce')
     out = out.sort_values('purchase_date') 
     out = out.reset_index(drop=True)
 
@@ -269,11 +278,11 @@ def split_dev_test(X, y, extras, test_size: float, random_state: int):
     return X_dev, X_test, y_dev, y_test, extras_dev, extras_test
 
 def add_engineered_features(df):
-    """
-    Since we don't have the variable juvenile_total we have to sum the juvenile counts 
-    """
     df = df.copy()
 
-    # ver de variaveis do ano e quarter
+    if "purchase_date" in df.columns:
+        date = pd.to_datetime(df["purchase_date"], errors="coerce")
+        df["purchase_year"] = date.dt.year
+        df["purchase_quarter"] = date.dt.quarter
     
     return df
