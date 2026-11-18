@@ -29,13 +29,13 @@ diagnostics:
     Total Desc_ Linha: {min: 0}
     Custo: {min: 0}
     prior_total_spend: {min: 0}
-    prior_mean_purchase_value: {min: 0}
-    prior_min_purchase_value: {min: 0}
-    prior_max_purchase_value: {min: 0}
+    prior_mean_purchase_value: {min: 0, max: 100000}
+    prior_min_purchase_value: {min: 0, max: 100000}
+    prior_max_purchase_value: {min: 0, max: 100000}
     spend_30d: {min: 0}
     spend_90d: {min: 0}
     spend_180d: {min: 0}
-    spend_365d: {min: 0}
+    spend_365d: {min: 0, max: 600000}
     N_ Detalhes: {min: 0}
     invoice_count_current_purchase: {min: 0}
     days_since_previous_purchase: {min: 0}
