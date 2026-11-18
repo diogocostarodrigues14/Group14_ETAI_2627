@@ -67,6 +67,17 @@ def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
         df.loc[violations, column] = np.nan
     return pd.DataFrame(report_rows)
 
+def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
+    cols_check = ["prior_max_purchase_value", "prior_total_spend", "prior_mean_purchase_value"]
+    if all(c in df.columns for c in cols_check):
+        bad_max = (
+            (df["prior_max_purchase_value"] > df["prior_total_spend"]) | 
+            (df["prior_max_purchase_value"] < df["prior_mean_purchase_value"])
+        ) & df["prior_max_purchase_value"].notna()
+        
+        df.loc[bad_max, "prior_max_purchase_value"] = np.nan
+    return df
+
 
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
@@ -83,6 +94,8 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     out = make_absolute(out, diagnostics_config.get("abs_columns", []))
 
     flag_invalid_values(out, diagnostics_config.get("validity_rules", {}))
+
+    out = out.drop(columns=columns_to_drop)
 
     columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
     out = out.drop(columns=columns_to_drop)
