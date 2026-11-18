@@ -68,15 +68,24 @@ def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
     return pd.DataFrame(report_rows)
 
 def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
-    cols_check = ["prior_max_purchase_value", "prior_total_spend", "prior_mean_purchase_value"]
-    if all(c in df.columns for c in cols_check):
-        bad_max = (
-            (df["prior_max_purchase_value"] > df["prior_total_spend"]) | 
-            (df["prior_max_purchase_value"] < df["prior_mean_purchase_value"])
-        ) & df["prior_max_purchase_value"].notna()
-        
-        df.loc[bad_max, "prior_max_purchase_value"] = np.nan
-    return df
+    out = df.copy()
+    
+    # prior_max_purchase_value
+    if "prior_max_purchase_value" in out.columns:
+        bad_max = pd.Series(False, index=out.index)
+        if "prior_total_spend" in out.columns:
+            bad_max |= (out["prior_max_purchase_value"] > out["prior_total_spend"] + 0.01)
+        if "prior_mean_purchase_value" in out.columns:
+            bad_max |= (out["prior_max_purchase_value"] < out["prior_mean_purchase_value"] - 0.01)
+        bad_max &= out["prior_max_purchase_value"].notna()
+        out.loc[bad_max, "prior_max_purchase_value"] = np.nan
+
+    # spend_365d
+    if "spend_365d" in out.columns and "prior_total_spend" in out.columns:
+        bad_spend = (out["spend_365d"] > out["prior_total_spend"] + 0.01) & out["spend_365d"].notna()
+        out.loc[bad_spend, "spend_365d"] = np.nan
+
+    return out
 
 
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
