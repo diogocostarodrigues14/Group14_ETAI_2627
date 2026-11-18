@@ -1,11 +1,17 @@
 from datetime import datetime
 from logging import config
 from pathlib import Path
+import tempfile
+import tempfile
 from sklearn.model_selection import StratifiedKFold
 from sklearn.model_selection import StratifiedKFold
 
 import yaml
 from src.eda import clean_dataset, headlines, load_config, load_data, run_eda_tables
+from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, cross_valida, cv_reportte_pipeline
+from src.model import build_pipeline
+from src.model import build_pipeline
+from src.evaluate import build_scorers
 from src.preprocessing import add_engineered_features, drop_duplicate_rows, drop_empty_rows, split_features_target
 from src.preprocessing import split_features_target
 
@@ -41,6 +47,8 @@ def main():
     X_dev, y_dev, extras_dev = X, y, extras
     df_test = load_data(test_path)
     df_test_clean = clean_dataset(df_test, config["diagnostics"])
+    if config["preprocessing"].get("add_engineered_features", False):
+        df_test_clean = add_engineered_features(df_test_clean)
     X_test, y_test, extras_test = split_features_target(df_test_clean, config["data"], mnar_sources)
 
     # Nada adaptado ainda 

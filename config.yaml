@@ -88,6 +88,7 @@ preprocessing:
     - spend_365d
     - new_customer_flag
     - single_purchase_flag
+    - purchase_year
   categorical_features: 
     - payment_type
     - salesperson
@@ -95,6 +96,7 @@ preprocessing:
     - transport_method
     - warehouse
     - document_series
+    - purchase_quarter
   mnar_indicator_sources: 
     - prior_std_gap_days
     - prior_mean_gap_days
