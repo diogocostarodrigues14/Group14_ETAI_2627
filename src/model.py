@@ -8,7 +8,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import GaussianNB
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.pipeline import Pipeline
-from src.preprocessing import build_preprocessor
+from src.preprocessing import build_preprocessor2
 from sklearn.random_projection import SparseRandomProjection
 from xgboost import XGBClassifier
 from sklearn.feature_selection import SelectorMixin
@@ -77,11 +77,19 @@ class VoteSelector(SelectorMixin, BaseEstimator):
     def fit(self, X, y):
         forest = RandomForestClassifier(n_estimators=200, min_samples_leaf=20, random_state=self.random_state, n_jobs=-1).fit(X, y)
         booster = GradientBoostingClassifier(random_state=self.random_state).fit(X, y)
-        lasso = LogisticRegression(l1_ratio=1.0, C=0.01, solver="liblinear").fit(X, y)
+        lasso = LogisticRegression(
+            l1_ratio=1.0,
+            C=0.01,
+            solver="liblinear",
+            random_state=self.random_state,
+        ).fit(X, y)
         self.votes_ = ((forest.feature_importances_ > forest.feature_importances_.mean()).astype(int)
                        + (booster.feature_importances_ > booster.feature_importances_.mean())
                        + (np.abs(lasso.coef_[0]) > 1e-8))
         self.support_ = self.votes_ >= self.min_votes
+        if not np.any(self.support_):
+            top_feature = int(np.argmax(self.votes_))
+            self.support_[top_feature] = True
         return self
 
     def _get_support_mask(self):
@@ -92,7 +100,7 @@ class VoteSelector(SelectorMixin, BaseEstimator):
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict = None,
                    memory=None) -> Pipeline:
     # Build a scikit-learn pipeline with preprocessing, optional feature selection, and a model.
-    steps = [("prep", build_preprocessor(preprocessing_config))]
+    steps = [("prep", build_preprocessor2(preprocessing_config))]
     if selection_config and selection_config.get("enabled", False):
         steps.append(("select", VoteSelector(min_votes=selection_config.get("min_votes", 2),
                                              random_state=selection_config.get("random_state"))))

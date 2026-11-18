@@ -5,9 +5,12 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.model_selection import StratifiedKFold
 
 import yaml
-from src.eda import clean_dataset, headlines, load_config, load_data, run_eda_tables
+from src.data import load_data
 from src.preprocessing import add_engineered_features, drop_duplicate_rows, drop_empty_rows, split_features_target
-from src.preprocessing import split_features_target
+from src.preprocessing import split_features_target, clean_dataset
+import optuna
+import pandas as pd
+
 
 
 def load_config() -> dict:
@@ -36,7 +39,7 @@ def main():
         df_clean = add_engineered_features(df_clean)
     
     mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
-    X, y, extras = split_features_target(df_clean, config["data"], mnar_sources)
+    X, y = split_features_target(df_clean, config["data"], mnar_sources)
         
     X_dev, y_dev, extras_dev = X, y, extras
     df_test = load_data(test_path)

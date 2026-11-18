@@ -18,12 +18,14 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit, train_test_split
 from sklearn.preprocessing import (
-    OneHotEncoder, OrdinalEncoder, TargetEncoder, StandardScaler, MinMaxScaler, RobustScaler,
+    OneHotEncoder, OrdinalEncoder, StandardScaler, MinMaxScaler, RobustScaler,
 )
 from category_encoders import CountEncoder
 from sklearn.model_selection import train_test_split
+# Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
+from src.custom_transformers import ImputadorTemporalAvancado, TemporalTargetEncoder
 
 def empty_row_share(df: pd.DataFrame, columns: list) -> pd.Series:
     return df[columns].isna().mean(axis=1)
@@ -87,15 +89,13 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
     out = df.copy()
 
-    out['purchase_date'] = pd.to_datetime(out['purchase_date'], format='%Y-%d-%m')
+    out['purchase_date'] = pd.to_datetime(out['purchase_date'], format='%Y-%m-%d')
     out = out.sort_values('purchase_date') 
     out = out.reset_index(drop=True)
 
     out = make_absolute(out, diagnostics_config.get("abs_columns", []))
 
     flag_invalid_values(out, diagnostics_config.get("validity_rules", {}))
-
-    out = out.drop(columns=columns_to_drop)
 
     columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
     out = out.drop(columns=columns_to_drop)
@@ -142,14 +142,14 @@ def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_so
     target = data_config["target"]
     drop_columns = data_config.get("drop_columns", [])
 
-    df = add_new_customer_flag(df, data_config.get("history_columns", []), "new_customer_flag")
-    df = add_single_purchase_flag(df, data_config.get("std_column"), "single_purchase_flag")
+    df = add_new_customer_flag(df, data_config.get("history_flag", {}).get("columns", []), "new_customer_flag")
+    df = add_single_purchase_flag(df,"new_customer_flag",data_config.get("single_purchase_flag", {}).get("std_column"), "single_purchase_flag")
     y = df[target] if target in df.columns else None
 
     always_drop = set(drop_columns) | {target}
     feature_cols = [c for c in df.columns if c not in always_drop]
     X = df[feature_cols]
-    return X, y
+    return X, y 
 
 
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
@@ -157,7 +157,7 @@ _ENCODERS = {
     "onehot": lambda seed: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
     "ordinal": lambda seed: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
     "count": lambda seed: CountEncoder(handle_unknown=0, handle_missing=0),
-    "target": lambda seed: TargetEncoder(target_type="binary", cv=StratifiedKFold(5, shuffle=True, random_state=seed)),
+    "target": lambda seed: TemporalTargetEncoder(),
 }
 
 def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
@@ -178,7 +178,11 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
 
     scaler_factory = _SCALERS[scaler_name]
     scaler = scaler_factory() if callable(scaler_factory) else scaler_factory
-    encoder = _ENCODERS[encoder_name](preprocessing_config.get("random_state"))
+    seed = preprocessing_config.get("random_state")
+    if encoder_name == "target":
+        encoder = _ENCODERS[encoder_name](seed)
+    else:
+        encoder = _ENCODERS[encoder_name](seed)
 
     numeric_pipeline = Pipeline([
         ("impute", SimpleImputer(strategy=imputation.get("numeric_strategy", "median"))),
@@ -196,6 +200,57 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
         ("categorical", categorical_pipeline, categorical_features),
         ("indicators", "passthrough", indicator_cols),
     ])
+def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
+    
+    # 1. Ler as configurações do YAML
+    encoder_name = preprocessing_config["encoder"]
+    scaler_name = preprocessing_config["scaler"]
+    numeric_features = preprocessing_config["numeric_features"]
+    categorical_features = preprocessing_config["categorical_features"]
+    
+    # Ler as nossas novas estratégias
+    estrategias_imputacao = preprocessing_config.get("imputation_strategies", {})
+    # Qual é a coluna que identifica o cliente? (Ajusta se no teu código for 'customer_id')
+    coluna_cliente = preprocessing_config.get("customer_column", "customer_id")
+
+    # 2. Instanciar Motores (Scaler e Encoder)
+    scaler_factory = _SCALERS[scaler_name]
+    scaler = scaler_factory() if callable(scaler_factory) else scaler_factory
+    seed = preprocessing_config.get("random_state", 42)
+    if encoder_name == "target":
+        encoder = _ENCODERS[encoder_name](seed)
+    else:
+        encoder = _ENCODERS[encoder_name](seed)
+
+    # 3. O ColumnTransformer original 
+    # ATENÇÃO: Retirámos o SimpleImputer daqui, porque a nossa classe trata disso ANTES!
+    numeric_pipeline = Pipeline([
+        ("scale", scaler)
+    ])
+    categorical_pipeline = Pipeline([
+        ("encode", encoder)
+    ])
+
+    col_transformer = ColumnTransformer([
+        ("numeric", numeric_pipeline, numeric_features),
+        ("categorical", categorical_pipeline, categorical_features)
+        # O teu código tem os indicators aqui também, podes mantê-los
+    ], remainder='drop') # O remainder drop garante que o customer_id é apagado no fim
+
+    # 4. A Pipeline Mestra (A Magia acontece aqui)
+    final_pipeline = Pipeline([
+        # PASSO 1: A Imputação Temporal Rigorosa (precisa do ID do cliente vivo)
+        ("imputacao_inteligente", ImputadorTemporalAvancado(
+            dicionario_estrategias=estrategias_imputacao,
+            coluna_cliente=coluna_cliente
+        )),
+        
+        # PASSO 2: Escalar, Encodar e fazer DROP ao ID do cliente
+        ("transformacoes", col_transformer)
+    ])
+
+    return final_pipeline
+
 
 def split_dev_test(X, y, extras, test_size: float, random_state: int):
     """
