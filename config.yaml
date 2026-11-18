@@ -2,9 +2,19 @@ data:
   train_path: data/raw/train.csv
   test_path: data/raw/test.csv
   clientes_path: data/raw/clientes.csv
+  target: repeat_purchase_90d  
   target_classification: repeat_purchase_90d
   target_regression: spend_next_90d
-  drop_columns: [random_noise]            
+  drop_columns: [random_noise]     
+  history_columns:                      
+    - prior_std_gap_days
+    - prior_mean_gap_days
+    - prior_std_purchase_value
+    - prior_mean_purchase_value
+    - prior_max_purchase_value
+    - prior_min_purchase_value
+    - days_since_previous_purchase
+  std_column: prior_std_purchase_value         
 
 model:
   type: "hist_gradient_boosting"  
@@ -105,19 +115,6 @@ preprocessing:
     - prior_max_purchase_value
     - prior_min_purchase_value
     - days_since_previous_purchase
-  history_flag:
-    name: new_customer_flag            # 1 se TODAS as colunas abaixo estiverem em NaN ao mesmo tempo, senão 0
-    columns:
-    - prior_std_gap_days
-    - prior_mean_gap_days
-    - prior_std_purchase_value
-    - prior_mean_purchase_value
-    - prior_max_purchase_value
-    - prior_min_purchase_value
-    - days_since_previous_purchase
-  single_purchase_flag:
-    name: single_purchase_flag
-    std_column: prior_std_purchase_value
   # seed for the target encoder's internal cross-fitting (week 4: sklearn's TargetEncoder)
   random_state: 42
   imputation:

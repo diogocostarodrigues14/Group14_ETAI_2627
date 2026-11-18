@@ -152,7 +152,7 @@ def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_so
     drop_columns = data_config.get("drop_columns", [])
 
     df = add_new_customer_flag(df, data_config.get("history_columns", []), "new_customer_flag")
-    df = add_single_purchase_flag(df, data_config.get("std_column"), "single_purchase_flag")
+    df = add_single_purchase_flag(df, "new_customer_flag", data_config.get("std_column"), "single_purchase_flag")
     y = df[target] if target in df.columns else None
 
     always_drop = set(drop_columns) | {target}
