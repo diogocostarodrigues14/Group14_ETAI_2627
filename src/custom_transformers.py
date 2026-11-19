@@ -3,6 +3,30 @@ import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 
 
+class LogTransformer(BaseEstimator, TransformerMixin):
+    """
+    Aplica log1p (log(x+1)) às colunas especificadas, DEPOIS da imputação.
+    - Seguro para zeros: log1p(0) = 0.
+    - Ignora colunas ausentes no DataFrame.
+    - Stateless: fit() não faz nada, por isso não há risco de leakage.
+    """
+    def __init__(self, columns: list = None):
+        self.columns = columns or []
+
+    def fit(self, X, y=None):
+        return self  # stateless — nada a aprender
+
+    def transform(self, X):
+        X_out = X.copy()
+        for col in self.columns:
+            if col in X_out.columns:
+                X_out[col] = np.log1p(X_out[col])
+        return X_out
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X, y).transform(X)
+
+
 class TemporalTargetEncoder(BaseEstimator, TransformerMixin):
     def __init__(self):
         self.category_means_ = None
@@ -110,11 +134,17 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         self.coluna_cliente = coluna_cliente
         self.medias_finais_treino_ = {}
         self.medias_cliente_treino_ = {}
+        self.medianas_finais_treino_ = {}
+        self.medianas_cliente_treino_ = {}
         self.valores_fallback_treino_ = {}
 
     def fit(self, X, y=None):
         # Memoriza apenas informações calculadas no treino.
         self.valores_fallback_treino_ = {}
+        self.medias_finais_treino_ = {}
+        self.medias_cliente_treino_ = {}
+        self.medianas_finais_treino_ = {}
+        self.medianas_cliente_treino_ = {}
         for col in X.columns:
             if pd.api.types.is_numeric_dtype(X[col]):
                 fallback = X[col].median()
@@ -134,6 +164,12 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                     self.medias_cliente_treino_[col] = (
                         X.groupby(self.coluna_cliente)[col].mean()
                     )
+            elif estrategia == 'expanding_median':
+                self.medianas_finais_treino_[col] = X[col].median()
+                if self.coluna_cliente in X.columns:
+                    self.medianas_cliente_treino_[col] = (
+                        X.groupby(self.coluna_cliente)[col].median()
+                    )
         return self
 
     def fit_transform(self, X, y=None):
@@ -141,6 +177,10 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         X_out = X.copy()
 
         for col, estrategia in self.dicionario_estrategias.items():
+            # --- FIX 1: ignorar colunas que não existem no DataFrame ---
+            if col not in X_out.columns:
+                continue
+
             if estrategia == 'expanding_mean':
                 global_sum = 0.0
                 global_count = 0
@@ -151,6 +191,7 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                     value = X_out.at[row_idx, col]
 
                     if pd.isna(value):
+                        # --- FIX 3: usar X_out (consistente) para o customer_key ---
                         customer = X_out.at[row_idx, self.coluna_cliente] if self.coluna_cliente in X_out.columns else None
                         customer_key = self._customer_key(customer)
                         customer_count = customer_counts.get(customer_key, 0)
@@ -164,6 +205,7 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                         else:
                             X_out.at[row_idx, col] = 0.0
 
+                    # Acumula apenas o valor ORIGINAL (antes de imputar)
                     observed = X.at[row_idx, col]
                     if pd.isna(observed):
                         continue
@@ -173,11 +215,27 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                     global_count += 1
 
                     if self.coluna_cliente in X_out.columns:
-                        customer_key = self._customer_key(X.at[row_idx, self.coluna_cliente])
+                        # --- FIX 3: usar X_out para consistência de índice ---
+                        customer_key = self._customer_key(X_out.at[row_idx, self.coluna_cliente])
                         customer_sums[customer_key] = (
                             customer_sums.get(customer_key, 0.0) + numeric_value
                         )
                         customer_counts[customer_key] = customer_counts.get(customer_key, 0) + 1
+
+            elif estrategia == 'expanding_median':
+                values = pd.to_numeric(X[col], errors='coerce').reset_index(drop=True)
+                global_prior_median = values.expanding().median().shift(1)
+                if self.coluna_cliente in X.columns:
+                    customers = X[self.coluna_cliente].reset_index(drop=True)
+                    customer_prior_median = values.groupby(
+                        customers, sort=False
+                    ).transform(lambda group: group.expanding().median().shift(1))
+                else:
+                    customer_prior_median = pd.Series(np.nan, index=values.index)
+
+                values = values.fillna(customer_prior_median)
+                values = values.fillna(global_prior_median).fillna(0.0)
+                X_out[col] = values.to_numpy()
 
             elif estrategia == 'zero':
                 X_out[col] = X_out[col].fillna(0)
@@ -188,8 +246,10 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             elif isinstance(estrategia, (int, float, str)):
                 X_out[col] = X_out[col].fillna(estrategia)
 
+        # --- FIX 2: fallback global só para colunas NÃO cobertas pelo dicionário ---
         for col, fallback in self.valores_fallback_treino_.items():
-            X_out[col] = X_out[col].fillna(fallback)
+            if col not in self.dicionario_estrategias:
+                X_out[col] = X_out[col].fillna(fallback)
 
         return X_out
 
@@ -197,7 +257,10 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         X_out = X.copy()
         
         for col, estrategia in self.dicionario_estrategias.items():
-            
+            # --- FIX 1: ignorar colunas que não existem no DataFrame ---
+            if col not in X_out.columns:
+                continue
+
             # Usa apenas informação aprendida no fit, nunca dados da validação/teste.
             if estrategia == 'expanding_mean':
                 if self.coluna_cliente in X_out.columns:
@@ -206,6 +269,13 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                     )
                     X_out[col] = X_out[col].fillna(medias_cliente)
                 X_out[col] = X_out[col].fillna(self.medias_finais_treino_[col])
+            elif estrategia == 'expanding_median':
+                if self.coluna_cliente in X_out.columns:
+                    medianas_cliente = X_out[self.coluna_cliente].map(
+                        self.medianas_cliente_treino_.get(col, {})
+                    )
+                    X_out[col] = X_out[col].fillna(medianas_cliente)
+                X_out[col] = X_out[col].fillna(self.medianas_finais_treino_[col])
                 
             elif estrategia == 'zero':
                 X_out[col] = X_out[col].fillna(0)
@@ -216,8 +286,10 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             elif isinstance(estrategia, (int, float, str)):
                 X_out[col] = X_out[col].fillna(estrategia)
 
+        # --- FIX 2: fallback global só para colunas NÃO cobertas pelo dicionário ---
         for col, fallback in self.valores_fallback_treino_.items():
-            X_out[col] = X_out[col].fillna(fallback)
+            if col not in self.dicionario_estrategias:
+                X_out[col] = X_out[col].fillna(fallback)
                 
         return X_out
 

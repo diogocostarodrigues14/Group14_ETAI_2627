@@ -25,7 +25,7 @@ from sklearn.preprocessing import (
 from category_encoders import CountEncoder
 from sklearn.model_selection import train_test_split
 # Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
-from src.custom_transformers import ImputadorTemporalAvancado, TemporalTargetEncoder
+from src.custom_transformers import ImputadorTemporalAvancado, TemporalTargetEncoder, LogTransformer
 
 def empty_row_share(df: pd.DataFrame, columns: list) -> pd.Series:
     return df[columns].isna().mean(axis=1)
@@ -89,6 +89,13 @@ def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
 
     return out
 
+
+def apply_log_transform(df: pd.DataFrame, columns: list) -> pd.DataFrame:
+    out = df.copy()
+    for col in columns:
+        if col in out.columns:
+            out[col] = np.log1p(out[col])
+    return out
 
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
@@ -216,45 +223,70 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     scaler_name = preprocessing_config["scaler"]
     numeric_features = preprocessing_config["numeric_features"]
     categorical_features = preprocessing_config["categorical_features"]
+    categorical_encoders = preprocessing_config.get("categorical_encoders", {})
     
     # Ler as nossas novas estratégias
     estrategias_imputacao = preprocessing_config.get("imputation_strategies", {})
     # Qual é a coluna que identifica o cliente? (Ajusta se no teu código for 'customer_id')
     coluna_cliente = preprocessing_config.get("customer_column", "customer_id")
+    log_columns = preprocessing_config.get("log_transform_columns", [])
 
-    # 2. Instanciar Motores (Scaler e Encoder)
+    # 2. Instanciar Motores (Scaler e Encoders)
     scaler_factory = _SCALERS[scaler_name]
     scaler = scaler_factory() if callable(scaler_factory) else scaler_factory
     seed = preprocessing_config.get("random_state", 42)
-    if encoder_name == "target":
-        encoder = _ENCODERS[encoder_name](seed)
-    else:
-        encoder = _ENCODERS[encoder_name](seed)
 
     # 3. O ColumnTransformer original 
     # ATENÇÃO: Retirámos o SimpleImputer daqui, porque a nossa classe trata disso ANTES!
     numeric_pipeline = Pipeline([
         ("scale", scaler)
     ])
-    categorical_pipeline = Pipeline([
-        ("encode", encoder)
-    ])
 
-    col_transformer = ColumnTransformer([
-        ("numeric", numeric_pipeline, numeric_features),
-        ("categorical", categorical_pipeline, categorical_features)
-        # O teu código tem os indicators aqui também, podes mantê-los
-    ], remainder='drop') # O remainder drop garante que o customer_id é apagado no fim
+    encoder_features = {}
+    assigned_features = set()
+    for name, features in categorical_encoders.items():
+        if name not in _ENCODERS:
+            raise ValueError(f"Unknown categorical encoder: {name}. Options: {list(_ENCODERS)}")
+        if not isinstance(features, list):
+            raise TypeError(f"preprocessing.categorical_encoders.{name} must be a list.")
+        duplicates = assigned_features.intersection(features)
+        if duplicates:
+            raise ValueError(f"Categorical features assigned to multiple encoders: {sorted(duplicates)}")
+        unknown_features = set(features) - set(categorical_features)
+        if unknown_features:
+            raise ValueError(f"Encoder '{name}' references non-categorical features: {sorted(unknown_features)}")
+        encoder_features[name] = features
+        assigned_features.update(features)
+
+    fallback_features = [feature for feature in categorical_features if feature not in assigned_features]
+    if fallback_features:
+        if encoder_name not in _ENCODERS:
+            raise ValueError(f"Unknown categorical encoder: {encoder_name}. Options: {list(_ENCODERS)}")
+        encoder_features.setdefault(encoder_name, []).extend(fallback_features)
+
+    transformers = [("numeric", numeric_pipeline, numeric_features)]
+    for name, features in encoder_features.items():
+        if features:
+            transformers.append((
+                f"categorical_{name}",
+                Pipeline([("encode", _ENCODERS[name](seed))]),
+                features,
+            ))
+
+    col_transformer = ColumnTransformer(transformers, remainder='drop')
 
     # 4. A Pipeline Mestra (A Magia acontece aqui)
     final_pipeline = Pipeline([
-        # PASSO 1: A Imputação Temporal Rigorosa (precisa do ID do cliente vivo)
+        # PASSO 1: Imputação Temporal (precisa do ID do cliente vivo)
         ("imputacao_inteligente", ImputadorTemporalAvancado(
             dicionario_estrategias=estrategias_imputacao,
             coluna_cliente=coluna_cliente
         )),
-        
-        # PASSO 2: Escalar, Encodar e fazer DROP ao ID do cliente
+
+        # PASSO 2: Log transform — depois da imputação, sem NaNs
+        ("log_transform", LogTransformer(columns=log_columns)),
+
+        # PASSO 3: Escalar, Encodar e fazer DROP ao ID do cliente
         ("transformacoes", col_transformer)
     ])
 

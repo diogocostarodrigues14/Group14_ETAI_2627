@@ -10,6 +10,7 @@ from sklearn.model_selection import TimeSeriesSplit
 
 from src.preprocessing import (
     add_engineered_features, 
+    apply_log_transform,
     drop_duplicate_rows, 
     drop_empty_rows, 
     split_features_target, 
@@ -40,8 +41,8 @@ def main():
     # ALTERAÇÃO 2: Forçar a ordenação pelo tempo
 
     df_clean, n_empty = drop_empty_rows(df, min_missing_share=0.9)
-    df_clean = clean_dataset(df_clean, config["diagnostics"])
-    df_clean = drop_duplicate_rows(df_clean, id_column=config["data"].get("id_column")) # only on train
+    df_clean = clean_dataset(df_clean, config["diagnostics"])  # inclui log_transform
+    df_clean = drop_duplicate_rows(df_clean, id_column=config["data"].get("id_column"))
     
     print(df_clean.columns.tolist())
 

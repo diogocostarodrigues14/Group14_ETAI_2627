@@ -21,7 +21,7 @@ data:
 model:
   type: xgboost
   params:
-     {n_estimators: 400, learning_rate: 0.04, max_depth: 4, random_state: 42, n_jobs: -1} 
+     {n_estimators: 360, learning_rate: 0.04, max_depth: 3, random_state: 42, n_jobs: -1}
      
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
   # (GradientBoostingClassifier and GaussianNB have no class_weight).
@@ -69,19 +69,19 @@ diagnostics:
     prior_mean_gap_days: {min: 0}    
     prior_std_gap_days: {min: 0}
     prior_std_purchase_value: {min: 0}      
-  redundant_columns: [Total Bruto, Total Liquido, spend_30d, spend_180d, purchase_count_30d, purchase_count_180d]
+  redundant_columns: [Total Bruto, Total Liquido, spend_30d, spend_180d, purchase_count_30d, purchase_count_180d, Total Imp_]
   id_column: ID
   customer_column: customer_id
   abs_columns: [Total a Pagar, Total Bruto, Total Liquido, Total Imp_, Total Portes, Total Desc_ Global, Total Desc_ Linha, Custo, prior_total_spend, prior_mean_purchase_value, prior_min_purchase_value, prior_max_purchase_value, spend_30d, spend_90d, spend_180d, spend_365d]
 
 preprocessing:
-  # options: "onehot" | "ordinal" | "count" | "target"
-  encoder: "count"      # compact (1 column per feature) and informative; sklearn's version cross-fits, so no leak
+  # Default encoder for categorical features not listed in categorical_encoders.
+  # Options: "onehot" | "ordinal" | "count" | "target"
+  encoder: "onehot"
   # options: "none" | "standard" | "minmax" | "robust"
   scaler: "robust"       # median/IQR: the few extreme counts (e.g. priors_count) don't set the scale for everyone
   numeric_features:
     - Total a Pagar
-    - Total Imp_
     - Total Portes
     - Total Desc_ Global
     - Total Desc_ Linha
@@ -113,6 +113,16 @@ preprocessing:
     - warehouse
     - document_series
     - purchase_quarter
+  categorical_encoders:
+    onehot:
+      - payment_type
+      - salesperson
+      - commercial_zone
+      - warehouse
+      - document_series
+      - purchase_quarter
+    count:
+      - transport_method
   mnar_indicator_sources: 
     - prior_std_gap_days
     - prior_mean_gap_days
@@ -121,19 +131,19 @@ preprocessing:
     - prior_max_purchase_value
     - prior_min_purchase_value
     - days_since_previous_purchase
-  # seed for the target encoder's internal cross-fitting (week 4: sklearn's TargetEncoder)
+  # Random state used by encoders that require it.
   random_state: 42
   imputation:
     numeric_strategy: "median"        
     categorical_strategy: "most_frequent"
   imputation_strategies:
     # --- GRUPO 1: CASCATA TEMPORAL (O Histórico) ---
-    # Usamos o túnel do cliente -> pulso da loja -> média global
-    prior_mean_gap_days: "expanding_mean"
-    prior_mean_purchase_value: "expanding_mean"
-    prior_max_purchase_value: "expanding_mean"
-    prior_min_purchase_value: "expanding_mean"
-    days_since_previous_purchase: "expanding_mean"
+    # Usa a mediana das compras anteriores do cliente; sem histórico, a mediana global anterior.
+    prior_mean_gap_days: "expanding_median"
+    prior_mean_purchase_value: "expanding_median"
+    prior_max_purchase_value: "expanding_median"
+    prior_min_purchase_value: "expanding_median"
+    days_since_previous_purchase: "expanding_median"
 
     # --- GRUPO 2: FLAGS DE "COLD START" (Sem histórico) ---
     # Desvio padrão impossível de calcular com apenas 1 compra. A árvore de decisão vai isolar o -1.
@@ -150,12 +160,29 @@ preprocessing:
     
     # --- GRUPO 4: CATEGÓRICAS ---
     payment_type: "Desconhecido"
+    salesperson: "Desconhecido"
+    transport_method: "Desconhecido"
+    warehouse: "Desconhecido"
   add_engineered_features: True
+  # Aplicado DEPOIS da imputação, dentro do pipeline — só colunas >= 0
+  log_transform_columns:
+    - Total a Pagar
+    - Total Portes
+    - Total Desc_ Global
+    - Total Desc_ Linha
+    - Custo
+    - invoice_count_current_purchase
+    - prior_total_spend
+    - prior_mean_purchase_value
+    - prior_min_purchase_value
+    - prior_max_purchase_value
+    - spend_90d
+    - spend_365d
 
 # Apartir daqui está o config do COMPAS
 
 cv:
-  n_splits: 5
+  n_splits: 6
   shuffle: true
   random_state: 42
   scoring: "f1"
@@ -164,8 +191,8 @@ cv:
   selection_metric: "f1"
 
 tuning:
- enabled: true
- n_trials: 30
+ enabled: false
+ n_trials: 10
  n_splits: 5                                      # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
   # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
@@ -215,9 +242,8 @@ tuning:
       model__gamma: {type: float, low: 0.0, high: 5.0}
 
 feature_selection:
-  enabled: false
-  min_votes: 2                       
+  enabled: true
+  min_votes: 2                     
   random_state: 42
   search_space: # tuned together with the model when tuning is on
     select__min_votes: {type: int, low: 1, high: 3}
-
