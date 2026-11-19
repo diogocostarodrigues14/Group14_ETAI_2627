@@ -200,10 +200,10 @@ def main():
 
     if test_path:
         test_probabilities = pipeline.predict_proba(X_test)[:, 1]
-        test_predictions = (test_probabilities >= 0.3).astype(int)
+        test_predictions = (test_probabilities >= 0.45).astype(int)
         id_column = config["diagnostics"].get("id_column", "ID")
         submission = pd.DataFrame({
-            "ID": df_test[id_column].to_numpy(),
+            "ID": df_test_clean[id_column].to_numpy(),
             "repeat_purchase_90d": test_predictions,
         })
         results_dir = config.get("output", {}).get("results_dir", "results")

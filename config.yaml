@@ -191,7 +191,7 @@ cv:
   selection_metric: "f1"
 
 tuning:
- enabled: false
+ enabled: true
  n_trials: 10
  n_splits: 5                                      # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
