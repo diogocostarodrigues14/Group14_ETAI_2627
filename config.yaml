@@ -163,7 +163,7 @@ preprocessing:
     
     # --- GRUPO 4: CATEGÓRICAS ---
     payment_type: "Desconhecido"
-  add_engineered_features: False
+  add_engineered_features: True
 
 # Apartir daqui está o config do COMPAS
 
