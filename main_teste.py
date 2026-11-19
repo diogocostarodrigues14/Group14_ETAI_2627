@@ -1,6 +1,8 @@
 import sys
+import os
 import yaml
 import tempfile
+import pandas as pd
 from datetime import datetime
 
 import optuna
@@ -194,6 +196,23 @@ def main():
 
     pipeline.fit(X_dev, y_dev)
     print(f"\nFinal model refit on all {len(X_dev)} development rows")
+
+    if test_path:
+        test_probabilities = pipeline.predict_proba(X_test)[:, 1]
+        test_predictions = (test_probabilities >= 0.3).astype(int)
+        id_column = config["diagnostics"].get("id_column", "ID")
+        submission = pd.DataFrame({
+            "ID": df_test[id_column].to_numpy(),
+            "repeat_purchase_90d": test_predictions,
+        })
+        results_dir = config.get("output", {}).get("results_dir", "results")
+        os.makedirs(results_dir, exist_ok=True)
+        submission_path = os.path.join(results_dir, "submission.csv")
+        submission.to_csv(submission_path, index=False)
+        print(
+            f"Submission saved to '{submission_path}' "
+            f"({len(submission)} rows)."
+        )
 
     if selection_enabled:
         all_features = [

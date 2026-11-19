@@ -19,10 +19,9 @@ data:
     std_column: prior_std_purchase_value     
 
 model:
-  model:
-  type: hist_gradient_boosting
+  type: xgboost
   params:
-     {random_state: 42, class_weight: balanced}
+     {n_estimators: 400, learning_rate: 0.04, max_depth: 4, random_state: 42, n_jobs: -1} 
      
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
   # (GradientBoostingClassifier and GaussianNB have no class_weight).
@@ -77,7 +76,7 @@ diagnostics:
 
 preprocessing:
   # options: "onehot" | "ordinal" | "count" | "target"
-  encoder: "target"      # compact (1 column per feature) and informative; sklearn's version cross-fits, so no leak
+  encoder: "count"      # compact (1 column per feature) and informative; sklearn's version cross-fits, so no leak
   # options: "none" | "standard" | "minmax" | "robust"
   scaler: "robust"       # median/IQR: the few extreme counts (e.g. priors_count) don't set the scale for everyone
   numeric_features:
@@ -159,7 +158,7 @@ cv:
   n_splits: 5
   shuffle: true
   random_state: 42
-  scoring: "accuracy"
+  scoring: "f1"
   n_jobs: 1                                         # -1 = all CPU cores
   metrics: ["accuracy", "balanced_accuracy", "precision", "recall", "f1", "fbeta_2", "roc_auc", "average_precision"]
   selection_metric: "f1"
@@ -216,7 +215,7 @@ tuning:
       model__gamma: {type: float, low: 0.0, high: 5.0}
 
 feature_selection:
-  enabled: true
+  enabled: false
   min_votes: 2                       
   random_state: 42
   search_space: # tuned together with the model when tuning is on
