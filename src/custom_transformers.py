@@ -110,9 +110,23 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         self.coluna_cliente = coluna_cliente
         self.medias_finais_treino_ = {}
         self.medias_cliente_treino_ = {}
+        self.valores_fallback_treino_ = {}
 
     def fit(self, X, y=None):
         # Memoriza apenas informações calculadas no treino.
+        self.valores_fallback_treino_ = {}
+        for col in X.columns:
+            if pd.api.types.is_numeric_dtype(X[col]):
+                fallback = X[col].median()
+                self.valores_fallback_treino_[col] = (
+                    float(fallback) if pd.notna(fallback) else 0.0
+                )
+            else:
+                modes = X[col].dropna().mode()
+                self.valores_fallback_treino_[col] = (
+                    modes.iloc[0] if not modes.empty else "Desconhecido"
+                )
+
         for col, estrategia in self.dicionario_estrategias.items():
             if estrategia == 'expanding_mean':
                 self.medias_finais_treino_[col] = X[col].mean()
@@ -167,8 +181,15 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
 
             elif estrategia == 'zero':
                 X_out[col] = X_out[col].fillna(0)
+            elif estrategia in ('median', 'mode'):
+                X_out[col] = X_out[col].fillna(
+                    self.valores_fallback_treino_[col]
+                )
             elif isinstance(estrategia, (int, float, str)):
                 X_out[col] = X_out[col].fillna(estrategia)
+
+        for col, fallback in self.valores_fallback_treino_.items():
+            X_out[col] = X_out[col].fillna(fallback)
 
         return X_out
 
@@ -188,9 +209,15 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                 
             elif estrategia == 'zero':
                 X_out[col] = X_out[col].fillna(0)
-                
+            elif estrategia in ('median', 'mode'):
+                X_out[col] = X_out[col].fillna(
+                    self.valores_fallback_treino_[col]
+                )
             elif isinstance(estrategia, (int, float, str)):
                 X_out[col] = X_out[col].fillna(estrategia)
+
+        for col, fallback in self.valores_fallback_treino_.items():
+            X_out[col] = X_out[col].fillna(fallback)
                 
         return X_out
 
