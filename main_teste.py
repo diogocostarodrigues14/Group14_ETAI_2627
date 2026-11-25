@@ -17,7 +17,7 @@ from src.preprocessing import (
     clean_dataset
 )
 from src.data import load_data # Adapta se o nome/path for diferente
-from src.evaluate import build_scorers, cross_validate_pipeline # Adapta
+from src.evaluate import build_scorers, cross_validate_pipeline, optimize_f1_threshold # Adapta
 from src.model import build_pipeline # Adapta
 from src.tuning import nested_cross_validate, tune_pipeline, tuning_report
 
@@ -195,12 +195,23 @@ def main():
     print("\nScores by fold")
     print(final_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
 
+    if test_path:
+        decision_threshold, threshold_results = optimize_f1_threshold(y_dev, oof_proba)
+        print(
+            f"\nThreshold escolhido por F1 OOF: {decision_threshold:.2f} "
+            f"(F1={threshold_results.iloc[0]['f1']:.3f}, "
+            f"precisão={threshold_results.iloc[0]['precision']:.3f}, "
+            f"recall={threshold_results.iloc[0]['recall']:.3f})"
+        )
+        print("Top thresholds OOF:")
+        print(threshold_results.head(5).to_string(index=False, float_format=lambda value: f"{value:.3f}"))
+
     pipeline.fit(X_dev, y_dev)
     print(f"\nFinal model refit on all {len(X_dev)} development rows")
 
     if test_path:
         test_probabilities = pipeline.predict_proba(X_test)[:, 1]
-        test_predictions = (test_probabilities >= 0.45).astype(int)
+        test_predictions = (test_probabilities >= decision_threshold).astype(int)
         id_column = config["diagnostics"].get("id_column", "ID")
         submission = pd.DataFrame({
             "ID": df_test_clean[id_column].to_numpy(),

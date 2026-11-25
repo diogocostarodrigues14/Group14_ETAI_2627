@@ -1,7 +1,16 @@
 """Evaluation -- single train/test split, no cross-validation (yet)."""
 import numpy as np
 import pandas as pd
-from sklearn.metrics import classification_report, confusion_matrix, get_scorer, make_scorer, fbeta_score
+from sklearn.metrics import (
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    get_scorer,
+    make_scorer,
+    precision_score,
+    recall_score,
+    fbeta_score,
+)
 from sklearn.model_selection import cross_validate
 from scipy import stats
 
@@ -32,10 +41,50 @@ def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric:
     for name in scorers:
         fold_scores[name] = scores[f"test_{name}"]
 
-    oof_proba = np.empty(len(X))
+    oof_proba = np.full(len(X), np.nan, dtype=float)
     for model, val_idx in zip(scores["estimator"], scores["indices"]["test"]):
         oof_proba[val_idx] = model.predict_proba(X.iloc[val_idx])[:, 1]
     return fold_scores, oof_proba
+
+
+def optimize_f1_threshold(y_true, oof_proba, thresholds=None):
+    """Find the threshold with the best F1 using only available OOF probabilities."""
+    y_true = np.asarray(y_true)
+    oof_proba = np.asarray(oof_proba, dtype=float)
+    if y_true.ndim != 1 or oof_proba.ndim != 1 or len(y_true) != len(oof_proba):
+        raise ValueError("y_true and oof_proba must be one-dimensional arrays of equal length.")
+
+    valid_oof = np.isfinite(oof_proba)
+    if not valid_oof.any():
+        raise ValueError("No valid out-of-fold probabilities are available.")
+
+    y_valid = y_true[valid_oof]
+    proba_valid = oof_proba[valid_oof]
+    if thresholds is None:
+        thresholds = np.arange(0.05, 0.96, 0.01)
+    thresholds = np.asarray(thresholds, dtype=float)
+    if (
+        thresholds.ndim != 1
+        or thresholds.size == 0
+        or not np.isfinite(thresholds).all()
+        or ((thresholds < 0) | (thresholds > 1)).any()
+    ):
+        raise ValueError("thresholds must be a non-empty 1D sequence between 0 and 1.")
+
+    rows = []
+    for threshold in thresholds:
+        predictions = (proba_valid >= threshold).astype(int)
+        rows.append({
+            "threshold": float(threshold),
+            "f1": f1_score(y_valid, predictions, zero_division=0),
+            "precision": precision_score(y_valid, predictions, zero_division=0),
+            "recall": recall_score(y_valid, predictions, zero_division=0),
+        })
+
+    results = pd.DataFrame(rows).sort_values(
+        ["f1", "threshold"], ascending=[False, True], ignore_index=True
+    )
+    return float(results.iloc[0]["threshold"]), results
 
 
 def cv_report(fold_scores: pd.DataFrame, metrics: list, selection_metric: str, title: str) -> str:
@@ -63,19 +112,26 @@ def corrected_paired_test(scores_a, scores_b, test_train_ratio: float) -> dict:
 
 def oof_classification_report(y_true, oof_proba, threshold: float = 0.5) -> str:
 # Confusion matrix and classification report of the out-of-fold predictions
-    y_pred = (oof_proba >= threshold).astype(int)
-    cm = pd.DataFrame(confusion_matrix(y_true, y_pred), index=["true 0", "true 1"],
+    y_true = np.asarray(y_true)
+    oof_proba = np.asarray(oof_proba, dtype=float)
+    valid_oof = np.isfinite(oof_proba)
+    y_true = y_true[valid_oof]
+    y_pred = (oof_proba[valid_oof] >= threshold).astype(int)
+    cm = pd.DataFrame(confusion_matrix(y_true, y_pred, labels=[0, 1]), index=["true 0", "true 1"],
                       columns=["predicted 0", "predicted 1"])
-    return (f"Out-of-fold predictions, development set (threshold {threshold}):\n\n"
+    return (f"Out-of-fold predictions, development set (threshold {threshold}, n={len(y_true)}):\n\n"
             f"{cm.to_string()}\n\n{classification_report(y_true, y_pred, zero_division=0)}")
 
 
 def fairness_report(y_true, oof_proba, extras: pd.DataFrame, sensitive_attr: str = "race", threshold: float = 0.5) -> str:
 # False positive rate per group of `sensitive_attr`, for the model's out-of-fold predictions and for COMPAS's own score, on the same rows
-    df = extras.copy()
+    y_true = np.asarray(y_true)
+    oof_proba = np.asarray(oof_proba, dtype=float)
+    valid_oof = np.isfinite(oof_proba)
+    df = extras.iloc[np.flatnonzero(valid_oof)].copy()
     df[sensitive_attr] = df[sensitive_attr].astype(object).fillna("unknown")
-    df["y_true"] = pd.Series(y_true).values
-    df["y_pred_model"] = (oof_proba >= threshold).astype(int)
+    df["y_true"] = y_true[valid_oof]
+    df["y_pred_model"] = (oof_proba[valid_oof] >= threshold).astype(int)
     
     eval_targets = [("Our model", "y_pred_model")]
     if "score_text" in df.columns:

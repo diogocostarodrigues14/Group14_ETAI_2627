@@ -17,6 +17,9 @@ data:
   single_purchase_flag:
     name: single_purchase_flag
     std_column: prior_std_purchase_value     
+  two_purchase_flag:
+    name: two_purchase_flag
+    std_column: prior_std_gap_days
 
 model:
   type: xgboost
@@ -98,18 +101,24 @@ preprocessing:
     - prior_max_purchase_value
     - prior_mean_gap_days
     - prior_std_gap_days
+    - recency_to_mean_gap_ratio
+    - purchase_rate_recent_vs_older_log_diff
+    - spend_recent_share_90d
+    - basket_vs_history_log_diff
     - purchase_count_90d
     - purchase_count_365d
     - spend_90d
     - spend_365d
     - new_customer_flag
     - single_purchase_flag
+    - two_purchase_flag
     - purchase_year
   categorical_features: 
     - payment_type
     - salesperson
     - commercial_zone
     - transport_method
+    - zone_transport_method
     - warehouse
     - document_series
     - purchase_quarter
@@ -123,6 +132,7 @@ preprocessing:
       - purchase_quarter
     count:
       - transport_method
+      - zone_transport_method
   mnar_indicator_sources: 
     - prior_std_gap_days
     - prior_mean_gap_days

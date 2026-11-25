@@ -149,17 +149,46 @@ def add_single_purchase_flag(df: pd.DataFrame, new_customer_flag: str, std_col: 
     out[name] = ((out[new_customer_flag] == 0) & out[std_col].isna()).astype(int)
     return out
 
+def two_purchase_flag( df: pd.DataFrame, new_customer_flag: str, single_purchase_flag: str, std_col: str, name: str) -> pd.DataFrame:
+    """Flag rows with missing gap-interval std after excluding new/single-purchase customers."""
+    required = [new_customer_flag, single_purchase_flag, std_col]
+    missing = [column for column in required if column not in df.columns]
+    if missing:
+        raise KeyError(f"columns not in dataframe: {missing}")
+
+    out = df.copy()
+    out[name] = (
+        out[new_customer_flag].eq(0) & out[single_purchase_flag].eq(0) & out[std_col].isna()).astype(int)
+    return out
+
 
 def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_sources: list):
     """
-    Returns (X, y, extras). `y` is `None` and `extras` has no target column when called
-    on label-free inference data -- nothing downstream requires the target to be present.
+    Add history flags and residual missingness indicators, then split features and target.
+    `y` is `None` when called on label-free inference data.
     """
     target = data_config["target"]
     drop_columns = data_config.get("drop_columns", [])
 
-    df = add_new_customer_flag(df, data_config.get("history_flag", {}).get("columns", []), "new_customer_flag")
-    df = add_single_purchase_flag(df,"new_customer_flag",data_config.get("single_purchase_flag", {}).get("std_column"), "single_purchase_flag")
+    history_flag_config = data_config.get("history_flag", {})
+    new_flag_name = history_flag_config.get("name", "new_customer_flag")
+    single_flag_config = data_config.get("single_purchase_flag", {})
+    single_flag_name = single_flag_config.get("name", "single_purchase_flag")
+    two_flag_config = data_config["two_purchase_flag"]
+
+    df = add_new_customer_flag(df, history_flag_config.get("columns", []), new_flag_name)
+    df = add_single_purchase_flag(df, new_flag_name, single_flag_config.get("std_column"), single_flag_name)
+    two_flag_name = two_flag_config["name"]
+    df = two_purchase_flag(df,new_flag_name,single_flag_name,two_flag_config["std_column"],two_flag_name)
+
+    missing_sources = list(dict.fromkeys(mnar_indicator_sources))
+    missing_columns = [column for column in missing_sources if column not in df.columns]
+    if missing_columns:
+        raise KeyError(f"missing-indicator source columns not in dataframe: {missing_columns}")
+
+    unexplained_missing_rows = (df[new_flag_name].eq(0) & df[single_flag_name].eq(0) & df[two_flag_name].eq(0))
+    for column in missing_sources:
+        df[f"{column}_was_missing"] = (df[column].isna() & unexplained_missing_rows).astype(int)
     y = df[target] if target in df.columns else None
 
     always_drop = set(drop_columns) | {target}
@@ -222,6 +251,9 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     encoder_name = preprocessing_config["encoder"]
     scaler_name = preprocessing_config["scaler"]
     numeric_features = preprocessing_config["numeric_features"]
+    mnar_indicator_sources = preprocessing_config.get("mnar_indicator_sources", [])
+    indicator_features = [f"{column}_was_missing" for column in mnar_indicator_sources]
+    numeric_features = list(dict.fromkeys([*numeric_features, *indicator_features]))
     categorical_features = preprocessing_config["categorical_features"]
     categorical_encoders = preprocessing_config.get("categorical_encoders", {})
     
@@ -309,12 +341,53 @@ def split_dev_test(X, y, extras, test_size: float, random_state: int):
     )
     return X_dev, X_test, y_dev, y_test, extras_dev, extras_test
 
-def add_engineered_features(df):
+def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
 
     if "purchase_date" in df.columns:
         date = pd.to_datetime(df["purchase_date"], errors="coerce")
         df["purchase_year"] = date.dt.year
         df["purchase_quarter"] = date.dt.quarter
-    
+
+    required = {
+        "days_since_previous_purchase",
+        "prior_mean_gap_days",
+        "purchase_count_90d",
+        "purchase_count_365d",
+        "spend_90d",
+        "spend_365d",
+        "Total a Pagar",
+        "prior_mean_purchase_value",
+        "commercial_zone",
+        "transport_method",
+    }
+    missing = sorted(required - set(df.columns))
+    if missing:
+        raise KeyError(f"Cannot create engineered features; columns not found: {missing}")
+
+    df["recency_to_mean_gap_ratio"] = df["days_since_previous_purchase"].div(
+        df["prior_mean_gap_days"].replace(0, np.nan)
+    )
+
+    older_purchase_count = df["purchase_count_365d"] - df["purchase_count_90d"]
+    older_purchase_rate = older_purchase_count.where(older_purchase_count >= 0) / 275
+    recent_purchase_rate = df["purchase_count_90d"] / 90
+    df["purchase_rate_recent_vs_older_log_diff"] = (
+        np.log1p(recent_purchase_rate) - np.log1p(older_purchase_rate)
+    )
+
+    df["spend_recent_share_90d"] = df["spend_90d"].div(
+        df["spend_365d"].replace(0, np.nan)
+    )
+
+    df["basket_vs_history_log_diff"] = (
+        np.log1p(df["Total a Pagar"]) - np.log1p(df["prior_mean_purchase_value"])
+    )
+
+    df["zone_transport_method"] = (
+        df["commercial_zone"].astype("string").fillna("missing")
+        + "__"
+        + df["transport_method"].astype("string").fillna("missing")
+    )
+
     return df

@@ -52,7 +52,7 @@ def nested_cross_validate(pipeline, X, y, outer_cv, inner_cv, scorers: dict, sel
 # Returns (fold_scores, oof_proba), with two extra columns: `inner_best` and the hyperparameters chosen.
 
     rows = []
-    oof_proba = np.empty(len(X))
+    oof_proba = np.full(len(X), np.nan, dtype=float)
     for fold, (train_idx, val_idx) in enumerate(outer_cv.split(X, y), start=1):
         X_train, y_train = X.iloc[train_idx], y.iloc[train_idx]
         X_val, y_val = X.iloc[val_idx], y.iloc[val_idx]
