@@ -61,7 +61,6 @@ def main():
     if test_path:
         df_test = load_data(test_path)
         
-        
         df_test_clean = clean_dataset(df_test, config["diagnostics"])
         if config["preprocessing"].get("add_engineered_features", False):
             df_test_clean = add_engineered_features(df_test_clean)

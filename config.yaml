@@ -3,7 +3,7 @@ data:
   test_path: data/raw/test.csv
   clientes_path: data/raw/clientes.csv
   target: repeat_purchase_90d
-  drop_columns: [random_noise, ID,spend_next_90d]   
+  drop_columns: [random_noise, ID ,spend_next_90d]   
   history_flag:
     name: new_customer_flag            # 1 se TODAS as colunas abaixo estiverem em NaN ao mesmo tempo, senão 0
     columns:
@@ -16,7 +16,7 @@ data:
     - days_since_previous_purchase
   single_purchase_flag:
     name: single_purchase_flag
-    std_column: prior_std_purchase_value     
+    std_column: prior_std_purchase_value
   two_purchase_flag:
     name: two_purchase_flag
     std_column: prior_std_gap_days
@@ -24,8 +24,7 @@ data:
 model:
   type: xgboost
   params:
-     {n_estimators: 360, learning_rate: 0.04, max_depth: 3, random_state: 42, n_jobs: -1}
-     
+    {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
   # (GradientBoostingClassifier and GaussianNB have no class_weight).
   # logistic_regression:    {max_iter: 2000, class_weight: balanced}
@@ -37,6 +36,7 @@ model:
   # hist_gradient_boosting: {random_state: 42, class_weight: balanced}
   # gradient_boosting:      {random_state: 42}
   # xgboost:                {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}       # Restrição adicional para a redução mínima de perda para fazer uma divisão  
+  # hist_gradient_boosting:  {max_iter: 150,learning_rate: 0.03,max_leaf_nodes: 10,min_samples_leaf: 40,l2_regularization: 5.0,max_bins: 128,early_stopping: false,random_state: 42}
   
 split:
   test_size: 0
@@ -130,7 +130,7 @@ preprocessing:
       - warehouse
       - document_series
       - purchase_quarter
-    count:
+    target:
       - transport_method
       - zone_transport_method
   mnar_indicator_sources: 
@@ -192,7 +192,7 @@ preprocessing:
 # Apartir daqui está o config do COMPAS
 
 cv:
-  n_splits: 6
+  n_splits: 8
   shuffle: true
   random_state: 42
   scoring: "f1"
@@ -202,8 +202,8 @@ cv:
 
 tuning:
  enabled: true
- n_trials: 10
- n_splits: 5                                      # folds that score each candidate
+ n_trials: 20
+ n_splits: 5                                     # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
   # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
  search_spaces:
@@ -233,15 +233,15 @@ tuning:
       model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
       model__subsample: {type: float, low: 0.5, high: 1.0}
     hist_gradient_boosting:
-      model__max_iter: {type: int, low: 25, high: 500, log: true}
-      model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
-      model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
-      model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
-      model__l2_regularization: {type: float, low: 0.000001, high: 10.0, log: true}
+      model__max_iter: {type: int, low: 120, high: 300, log: true}
+      model__learning_rate: {type: float, low: 0.02, high: 0.5, log: true}
+      model__max_leaf_nodes: {type: int, low: 4, high: 12, log: true}
+      model__min_samples_leaf: {type: int, low: 25, high: 120, log: true}
+      model__l2_regularization: {type: float, low: 1, high: 15.0, log: true}
     naive_bayes:
       model__var_smoothing: {type: float, low: 0.000000000001, high: 0.1, log: true}
     xgboost:
-      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__n_estimators: {type: int, low: 100, high: 600, log: true}
       model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
       model__max_depth: {type: int, low: 1, high: 8}
       model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}

@@ -1,0 +1,104 @@
+"""Evaluation helpers for yearly expanding-window cross-validation."""
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import f1_score, fbeta_score, get_scorer, make_scorer
+from sklearn.model_selection import cross_validate
+
+
+def build_scorers(metrics: list) -> dict:
+    scorers = {}
+    for name in metrics:
+        if name.startswith("fbeta_"):
+            scorers[name] = make_scorer(
+                fbeta_score,
+                beta=float(name.split("_", 1)[1]),
+                zero_division=0,
+            )
+        else:
+            scorers[name] = get_scorer(name)
+    return scorers
+
+
+def cross_validate_pipeline(
+    pipeline,
+    X,
+    y,
+    cv,
+    scorers: dict,
+    selection_metric: str,
+    n_jobs: int = 1,
+):
+    scores = cross_validate(
+        pipeline,
+        X,
+        y,
+        cv=cv,
+        scoring=scorers,
+        return_train_score=True,
+        return_estimator=True,
+        return_indices=True,
+        n_jobs=n_jobs,
+    )
+    fold_scores = pd.DataFrame({
+        "fold": range(1, cv.get_n_splits(X, y) + 1),
+    })
+    fold_scores["train"] = scores[f"train_{selection_metric}"]
+    fold_scores["validation"] = scores[f"test_{selection_metric}"]
+    fold_scores["gap"] = fold_scores["train"] - fold_scores["validation"]
+    for name in scorers:
+        fold_scores[name] = scores[f"test_{name}"]
+
+    oof_proba = np.full(len(X), np.nan)
+    for model, val_indices in zip(
+        scores["estimator"],
+        scores["indices"]["test"],
+    ):
+        oof_proba[val_indices] = model.predict_proba(X.iloc[val_indices])[:, 1]
+    return fold_scores, oof_proba
+
+
+def threshold_scores_by_year(
+    y_true,
+    probabilities,
+    dates,
+    thresholds=None,
+):
+    if thresholds is None:
+        thresholds = [
+            0.30, 0.35, 0.40, 0.425, 0.45, 0.475,
+            0.50, 0.525, 0.55, 0.575, 0.60,
+        ]
+
+    y = np.asarray(y_true)
+    proba = np.asarray(probabilities, dtype=float)
+    years = pd.to_datetime(pd.Series(dates), errors="coerce").dt.year.to_numpy()
+    valid = np.isfinite(proba) & pd.notna(y) & pd.notna(years)
+    if not valid.any():
+        raise ValueError("No out-of-fold probabilities are available for threshold analysis.")
+
+    y = y[valid].astype(int)
+    proba = proba[valid]
+    years = years[valid].astype(int)
+    rows = []
+
+    for threshold in thresholds:
+        predictions = (proba >= threshold).astype(int)
+        row = {
+            "threshold": float(threshold),
+            "oof_f1": f1_score(y, predictions, zero_division=0),
+        }
+        annual_f1 = []
+        for year in sorted(np.unique(years)):
+            year_mask = years == year
+            score = f1_score(
+                y[year_mask],
+                predictions[year_mask],
+                zero_division=0,
+            )
+            row[f"f1_{year}"] = score
+            annual_f1.append(score)
+        row["mean_year_f1"] = float(np.mean(annual_f1))
+        rows.append(row)
+
+    return pd.DataFrame(rows)
