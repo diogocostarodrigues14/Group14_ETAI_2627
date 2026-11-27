@@ -3,6 +3,58 @@ import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 
 
+class PercentileCapper(BaseEstimator, TransformerMixin):
+    def __init__(self, columns=None, quantile=0.99):
+        self.columns = columns
+        self.quantile = quantile
+
+    def fit(self, X, y=None):
+        if not isinstance(X, pd.DataFrame):
+            raise TypeError("PercentileCapper requires a pandas DataFrame.")
+        if not 0 < self.quantile < 1:
+            raise ValueError("quantile must be between 0 and 1.")
+
+        columns = list(self.columns or [])
+        missing_columns = [column for column in columns if column not in X.columns]
+        if missing_columns:
+            raise KeyError(f"Percentile cap columns not found: {missing_columns}")
+
+        self.upper_bounds_ = {}
+        for column in columns:
+            values = pd.to_numeric(X[column], errors="coerce")
+            non_numeric = X[column].notna() & values.isna()
+            if non_numeric.any():
+                raise TypeError(f"Percentile cap column must be numeric: {column}")
+            if values.notna().sum() == 0:
+                raise ValueError(
+                    f"Cannot learn a percentile cap for '{column}': "
+                    "the training fold has no observed values."
+                )
+            self.upper_bounds_[column] = float(values.quantile(self.quantile))
+        return self
+
+    def transform(self, X):
+        if not hasattr(self, "upper_bounds_"):
+            raise RuntimeError("PercentileCapper must be fitted before transform.")
+        if not isinstance(X, pd.DataFrame):
+            raise TypeError("PercentileCapper requires a pandas DataFrame.")
+
+        missing_columns = [
+            column for column in self.upper_bounds_ if column not in X.columns
+        ]
+        if missing_columns:
+            raise KeyError(f"Percentile cap columns not found: {missing_columns}")
+
+        X_out = X.copy()
+        for column, upper_bound in self.upper_bounds_.items():
+            values = pd.to_numeric(X_out[column], errors="coerce")
+            non_numeric = X_out[column].notna() & values.isna()
+            if non_numeric.any():
+                raise TypeError(f"Percentile cap column must be numeric: {column}")
+            X_out[column] = values.clip(upper=upper_bound)
+        return X_out
+
+
 class LogTransformer(BaseEstimator, TransformerMixin):
     """
     Aplica log1p (log(x+1)) às colunas especificadas, DEPOIS da imputação.

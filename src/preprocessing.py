@@ -25,7 +25,12 @@ from sklearn.preprocessing import (
 from category_encoders import CountEncoder
 from sklearn.model_selection import train_test_split
 # Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
-from src.custom_transformers import ImputadorTemporalAvancado, TemporalTargetEncoder, LogTransformer
+from src.custom_transformers import (
+    ImputadorTemporalAvancado,
+    LogTransformer,
+    PercentileCapper,
+    TemporalTargetEncoder,
+)
 
 def empty_row_share(df: pd.DataFrame, columns: list) -> pd.Series:
     return df[columns].isna().mean(axis=1)
@@ -259,6 +264,8 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     
     # Ler as nossas novas estratégias
     estrategias_imputacao = preprocessing_config.get("imputation_strategies", {})
+    percentile_cap = preprocessing_config.get("percentile_cap", {})
+    cap_columns = percentile_cap.get("columns", [])
     # Qual é a coluna que identifica o cliente? (Ajusta se no teu código for 'customer_id')
     coluna_cliente = preprocessing_config.get("customer_column", "customer_id")
     log_columns = preprocessing_config.get("log_transform_columns", [])
@@ -308,19 +315,30 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     col_transformer = ColumnTransformer(transformers, remainder='drop')
 
     # 4. A Pipeline Mestra (A Magia acontece aqui)
-    final_pipeline = Pipeline([
-        # PASSO 1: Imputação Temporal (precisa do ID do cliente vivo)
+    preprocessing_steps = []
+    if cap_columns:
+        preprocessing_steps.append((
+            "percentile_cap",
+            PercentileCapper(
+                columns=cap_columns,
+                quantile=percentile_cap.get("quantile", 0.99),
+            ),
+        ))
+
+    preprocessing_steps.extend([
+        # Imputação Temporal (precisa do ID do cliente vivo)
         ("imputacao_inteligente", ImputadorTemporalAvancado(
             dicionario_estrategias=estrategias_imputacao,
             coluna_cliente=coluna_cliente
         )),
 
-        # PASSO 2: Log transform — depois da imputação, sem NaNs
+        # Log transform — depois da imputação, sem NaNs
         ("log_transform", LogTransformer(columns=log_columns)),
 
-        # PASSO 3: Escalar, Encodar e fazer DROP ao ID do cliente
+        # Escalar, Encodar e fazer DROP ao ID do cliente
         ("transformacoes", col_transformer)
     ])
+    final_pipeline = Pipeline(preprocessing_steps)
 
     return final_pipeline
 

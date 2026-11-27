@@ -20,26 +20,61 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     os.makedirs(results_dir, exist_ok=True)
     path = os.path.join(results_dir, f"run_{run}.txt")
 
-    cv = config["cv"]
+    cv = config.get("cv", {})
+    yearly_cv = config.get("yearly_cv")
     tuning = config.get("tuning", {})
     tuning_line = (f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} folds, nested CV  "
                    f"random_state={tuning['random_state']}" if tuning.get("enabled") else "off")
     selection = config.get("feature_selection") or {}
     selection_line = (f"VoteSelector, min_votes={selection.get('min_votes', 2)} (before tuning)"
                       if selection.get("enabled") else "off")
+    percentile_cap = config.get("preprocessing", {}).get("percentile_cap", {})
+    cap_columns = percentile_cap.get("columns", [])
+    cap_line = (
+        f"Upper percentile cap: q={percentile_cap.get('quantile', 0.99)}  "
+        f"columns={cap_columns}\n"
+        if cap_columns else ""
+    )
+    if yearly_cv:
+        years = yearly_cv.get("validation_years")
+        years_line = f"  validation years: {years}\n" if years else ""
+        cv_line = (
+            f"CV: yearly expanding window  date_column={yearly_cv.get('date_column', 'purchase_date')}  "
+            f"initial_train_years={yearly_cv.get('initial_train_years', 2)}  "
+            f"gap_days={yearly_cv.get('gap_days', 0)}\n"
+            f"{years_line}"
+        )
+    else:
+        cv_line = (
+            f"CV: {cv.get('n_splits', 'n/a')} stratified folds  "
+            f"shuffle={cv.get('shuffle', True)}  random_state={cv.get('random_state')}\n"
+        )
+    data = config.get("data", {})
+    test_set = config.get("test_set")
+    if test_set:
+        test_line = (
+            f"Locked test set: size={test_set.get('size', 'n/a')}  "
+            f"random_state={test_set.get('random_state', 'n/a')}  (not evaluated)\n"
+        )
+    elif data.get("test_path"):
+        test_line = (
+            f"External test file: {data['test_path']}  "
+            "(predictions only; not used for model selection)\n"
+        )
+    else:
+        test_line = "Test set: configured by the current split strategy.\n"
     header = (
         f"Run: {run}\n"
         f"Model: {config['model']['type']}  params={config['model'].get('params')}\n"
         f"Preprocessing: encoder={config['preprocessing']['encoder']}  "
         f"scaler={config['preprocessing']['scaler']}  "
         f"numeric imputer={config['preprocessing'].get('imputation', {}).get('numeric_strategy', 'median')}\n"
-        f"CV: {cv['n_splits']} stratified folds  shuffle={cv.get('shuffle', True)}  "
-        f"random_state={cv.get('random_state')}\n"
-        f"Metrics: {cv['metrics']}  selection metric: {cv['selection_metric']}\n"
+        f"{cap_line}"
+        f"{cv_line}"
+        f"Metrics: {cv.get('metrics', [])}  selection metric: {cv.get('selection_metric', 'n/a')}\n"
         f"Feature selection: {selection_line}\n"
         f"Tuning: {tuning_line}\n"
-        f"Locked test set: size={config['test_set']['size']}  "
-        f"random_state={config['test_set']['random_state']}  (not evaluated)\n"
+        f"{test_line}"
         + "=" * 60 + "\n\n"
     )
 

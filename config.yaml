@@ -45,6 +45,7 @@ split:
 output:
   results_dir: "results"  
   scoreboard: "results/runs.csv"
+  model_path: "models/model.joblib"
 
 diagnostics:             
   validity_rules:
@@ -57,11 +58,11 @@ diagnostics:
     Total Desc_ Linha: {min: 0}
     Custo: {min: 0}
     prior_total_spend: {min: 0}
-    prior_mean_purchase_value: {min: 0, max: 100000}
-    prior_min_purchase_value: {min: 0, max: 100000}
-    prior_max_purchase_value: {min: 0, max: 100000}
+    prior_mean_purchase_value: {min: 0}
+    prior_min_purchase_value: {min: 0}
+    prior_max_purchase_value: {min: 0}
     spend_90d: {min: 0}
-    spend_365d: {min: 0, max: 600000}
+    spend_365d: {min: 0}
     N_ Detalhes: {min: 0}
     invoice_count_current_purchase: {min: 0}
     days_since_previous_purchase: {min: 0}
@@ -173,6 +174,14 @@ preprocessing:
     salesperson: "Desconhecido"
     transport_method: "Desconhecido"
     warehouse: "Desconhecido"
+  # Learned on each training fold only; real NaNs still use the imputers below.
+  percentile_cap:
+    quantile: 0.99
+    columns:
+      - prior_mean_purchase_value
+      - spend_365d
+      - prior_max_purchase_value
+      - prior_total_spend
   add_engineered_features: True
   # Aplicado DEPOIS da imputação, dentro do pipeline — só colunas >= 0
   log_transform_columns:
