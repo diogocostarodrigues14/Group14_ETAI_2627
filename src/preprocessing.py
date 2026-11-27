@@ -364,7 +364,7 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
 
     if "purchase_date" in df.columns:
         date = pd.to_datetime(df["purchase_date"], errors="coerce")
-        df["purchase_year"] = date.dt.year
+        df["purchase_month"] = date.dt.month
         df["purchase_quarter"] = date.dt.quarter
 
     required = {

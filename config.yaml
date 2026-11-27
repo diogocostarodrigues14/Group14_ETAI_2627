@@ -113,7 +113,6 @@ preprocessing:
     - new_customer_flag
     - single_purchase_flag
     - two_purchase_flag
-    - purchase_year
   categorical_features: 
     - payment_type
     - salesperson
@@ -122,6 +121,7 @@ preprocessing:
     - zone_transport_method
     - warehouse
     - document_series
+    - purchase_month
     - purchase_quarter
   categorical_encoders:
     onehot:
@@ -130,6 +130,7 @@ preprocessing:
       - commercial_zone
       - warehouse
       - document_series
+      - purchase_month
       - purchase_quarter
     target:
       - transport_method
@@ -210,7 +211,7 @@ cv:
   selection_metric: "f1"
 
 tuning:
- enabled: false
+ enabled: true
  n_trials: 20
  n_splits: 5                                     # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
