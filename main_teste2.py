@@ -1,13 +1,15 @@
 import os
+import shutil
 import sys
 import tempfile
 from datetime import datetime
 
+import joblib
 import optuna
-import pandas as pd
 import yaml
 
 from src.data import load_data
+from src.evaluate import oof_classification_report
 from src.evaluate_yearly import (
     build_scorers,
     cross_validate_pipeline,
@@ -23,6 +25,8 @@ from src.preprocessing import (
 )
 from src.temporal_split import YearlyExpandingWindowSplit
 from src.tuning_yearly import nested_cross_validate, tune_pipeline, tuning_report
+from src.results import save_run, save_scores
+from predict import predict
 
 
 def load_config() -> dict:
@@ -33,6 +37,7 @@ def load_config() -> dict:
 
 def main():
     config = load_config()
+    run = datetime.now().strftime("%Y%m%d_%H%M%S")
     model_type = config["model"]["type"]
     train_path = config["data"].get("train_path") or config["data"]["path"]
     test_path = config["data"].get("test_path")
@@ -51,14 +56,6 @@ def main():
 
     if test_path:
         df_test = load_data(test_path)
-        df_test_clean = clean_dataset(df_test, config["diagnostics"])
-        if config["preprocessing"].get("add_engineered_features", False):
-            df_test_clean = add_engineered_features(df_test_clean)
-        X_test, _ = split_features_target(
-            df_test_clean,
-            config["data"],
-            mnar_sources,
-        )
 
     cv_config = config["cv"]
     cv = YearlyExpandingWindowSplit(
@@ -86,7 +83,7 @@ def main():
     if test_path:
         print(
             f"Data: {len(X_dev)} development rows | "
-            f"{len(X_test)} test rows locked away (not used)"
+            f"{len(df_test)} test rows locked away (not used)"
         )
 
     cache_dir = tempfile.mkdtemp(prefix="yearly_pipeline_cache_")
@@ -219,6 +216,15 @@ def main():
             float_format=lambda value: f"{value:.3f}",
         )
     )
+    best_threshold = threshold_scores.sort_values(
+        ["mean_year_f1", "threshold"],
+        ascending=[False, True],
+    ).iloc[0]
+    decision_threshold = float(best_threshold["threshold"])
+    print(
+        f"\nSelected threshold: {decision_threshold:.3f} "
+        f"(mean yearly F1={best_threshold['mean_year_f1']:.3f})"
+    )
 
     print(
         f"\nAll metrics ({'tuned model' if tuning_enabled else 'default hyperparameters'}, "
@@ -234,21 +240,56 @@ def main():
 
     pipeline.fit(X_dev, y_dev)
     print(f"\nFinal model refit on all {len(X_dev)} development rows")
+    pipeline.set_params(memory=None)
 
+    output_config = config.get("output", {})
+    models_dir = output_config.get("models_dir", "models")
+    os.makedirs(models_dir, exist_ok=True)
+    model_path = os.path.join(
+        models_dir,
+        f"pipeline_{model_type}_{run}.joblib",
+    )
+    artifact = {
+        "pipeline": pipeline,
+        "threshold": decision_threshold,
+        "model_type": model_type,
+        "run": run,
+    }
+    joblib.dump(artifact, model_path)
+    latest_model_path = output_config.get(
+        "model_path",
+        os.path.join(models_dir, "model.joblib"),
+    )
+    os.makedirs(os.path.dirname(latest_model_path) or ".", exist_ok=True)
+    joblib.dump(artifact, latest_model_path)
+    print(
+        f"Model artifact saved to '{model_path}' "
+        f"(latest model: '{latest_model_path}')"
+    )
+
+    submission_path = None
     if test_path:
-        test_probabilities = pipeline.predict_proba(X_test)[:, 1]
-        threshold = config.get("threshold", 0.425)
-        test_predictions = (test_probabilities >= threshold).astype(int)
-        id_column = config["diagnostics"].get("id_column", "ID")
-        submission = pd.DataFrame({
-            "ID": df_test_clean[id_column].to_numpy(),
-            "repeat_purchase_90d": test_predictions,
-        })
-        results_dir = config.get("output", {}).get("results_dir", "results")
+        predictions = predict(
+            df_test,
+            pipeline,
+            config,
+            threshold=decision_threshold,
+        )
+        results_dir = output_config.get("results_dir", "results")
         os.makedirs(results_dir, exist_ok=True)
-        submission_path = os.path.join(results_dir, "submission_time_split.csv")
+        id_column = config["diagnostics"].get(
+            "id_column",
+            config["data"].get("id_column", "ID"),
+        )
+        target_column = config["data"]["target"]
+        submission = predictions[[id_column, "prediction"]].rename(
+            columns={"prediction": target_column}
+        )
+        submission_path = os.path.join(
+            results_dir,
+            f"submission_{model_type}_{run}.csv",
+        )
         submission.to_csv(submission_path, index=False)
-        print(f"Submission threshold: {threshold}")
         print(
             f"Submission saved to '{submission_path}' "
             f"({len(submission)} rows)."
@@ -271,6 +312,79 @@ def main():
         print(f"Features kept: {len(kept_features)} of {len(all_features)}")
         for feature in kept_features:
             print(f"  {feature}")
+
+    report_sections = [
+        f"Model artifact: {model_path}",
+        f"Latest-model path: {latest_model_path}",
+        f"Rows removed as mostly empty: {n_empty}",
+        "Yearly validation scores:",
+        final_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"),
+        f"Threshold selected by mean yearly F1: {decision_threshold:.3f}",
+        "The threshold and the following OOF classification report use the same "
+        "temporal OOF predictions; treat them as model-selection results, not an "
+        "independent final performance estimate.",
+        "Threshold comparison by validation year:",
+        threshold_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"),
+        oof_classification_report(
+            y_dev,
+            oof_proba,
+            threshold=decision_threshold,
+        ),
+    ]
+    if submission_path:
+        report_sections.append(f"Submission file: {submission_path}")
+    if tuning_enabled:
+        report_sections.append(tuning_report(study, final_scores, selection_metric))
+    if selection_enabled:
+        report_sections.append(
+            f"Features kept: {len(kept_features)} of {len(all_features)}\n"
+            + "\n".join(kept_features)
+        )
+
+    report_config = dict(config)
+    report_config["yearly_cv"] = {
+        "date_column": date_column,
+        "initial_train_years": initial_train_years,
+        "gap_days": gap_days,
+        "validation_years": outer_years,
+    }
+    results_dir = output_config.get("results_dir", "results")
+    report_path = save_run(
+        results_dir,
+        run,
+        report_config,
+        "\n\n".join(report_sections),
+    )
+
+    row = {
+        "run": run,
+        "data": train_path,
+        "model": model_type,
+        "tuned": tuning_enabled,
+        "metric": selection_metric,
+        "mean": final_scores["validation"].mean(),
+        "std": final_scores["validation"].std(ddof=1),
+        "threshold": decision_threshold,
+        "untuned": fold_scores["validation"].mean(),
+        "floor": floor_scores["validation"].mean(),
+    }
+    for year, score in zip(
+        final_scores["validation_year"],
+        final_scores["validation"],
+    ):
+        row[f"year_{year}"] = score
+
+    scoreboard_path = output_config.get("scoreboard", "results/runs.csv")
+    runs = save_scores(scoreboard_path, row)
+    print(
+        "\nRun scoreboard (latest first):\n"
+        + runs.tail(10).iloc[::-1].to_string(
+            index=False,
+            float_format=lambda value: f"{value:.3f}",
+        )
+    )
+    print(f"Full report saved to '{report_path}'")
+    shutil.rmtree(cache_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
