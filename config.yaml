@@ -113,6 +113,7 @@ preprocessing:
     - new_customer_flag
     - single_purchase_flag
     - two_purchase_flag
+    - purchase_month
   categorical_features: 
     - payment_type
     - salesperson
@@ -121,7 +122,6 @@ preprocessing:
     - zone_transport_method
     - warehouse
     - document_series
-    - purchase_month
     - purchase_quarter
   categorical_encoders:
     onehot:
@@ -130,7 +130,6 @@ preprocessing:
       - commercial_zone
       - warehouse
       - document_series
-      - purchase_month
       - purchase_quarter
     target:
       - transport_method
