@@ -8,9 +8,10 @@ from datetime import datetime
 import pandas as pd
 
 def save_scores(path: str, row: dict) -> pd.DataFrame:
-# Appends one run to the CSV at `path` and returns all runs.
+# Appends one run, ranks runs by mean score, and returns the scoreboard.
     runs = pd.read_csv(path, dtype={"run": str}) if os.path.exists(path) else pd.DataFrame()
     runs = pd.concat([runs, pd.DataFrame([row])], ignore_index=True)
+    runs = runs.sort_values("mean", ascending=False, kind="stable").reset_index(drop=True)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     runs.to_csv(path, index=False)
     return runs

@@ -296,20 +296,27 @@ def main():
         )
 
     if selection_enabled:
-        all_features = [
-            f"numeric__{feature}"
-            for feature in config["preprocessing"]["numeric_features"]
-        ] + [
-            f"categorical__{feature}"
-            for feature in config["preprocessing"]["categorical_features"]
-        ]
+        transformed_features = (
+            pipeline.named_steps["prep"]
+            .named_steps["transformacoes"]
+            .get_feature_names_out()
+        )
         selector = pipeline.named_steps["select"]
+        if len(transformed_features) != len(selector.support_):
+            raise ValueError(
+                "Feature-name count does not match the selector input width: "
+                f"{len(transformed_features)} names for {len(selector.support_)} "
+                "selected-feature flags."
+            )
         kept_features = [
             feature
-            for feature, selected in zip(all_features, selector.support_)
+            for feature, selected in zip(transformed_features, selector.support_)
             if selected
         ]
-        print(f"Features kept: {len(kept_features)} of {len(all_features)}")
+        print(
+            f"Features kept: {len(kept_features)} of "
+            f"{len(transformed_features)}"
+        )
         for feature in kept_features:
             print(f"  {feature}")
 
@@ -337,7 +344,7 @@ def main():
         report_sections.append(tuning_report(study, final_scores, selection_metric))
     if selection_enabled:
         report_sections.append(
-            f"Features kept: {len(kept_features)} of {len(all_features)}\n"
+            f"Features kept: {len(kept_features)} of {len(transformed_features)}\n"
             + "\n".join(kept_features)
         )
 
@@ -377,8 +384,8 @@ def main():
     scoreboard_path = output_config.get("scoreboard", "results/runs.csv")
     runs = save_scores(scoreboard_path, row)
     print(
-        "\nRun scoreboard (latest first):\n"
-        + runs.tail(10).iloc[::-1].to_string(
+        "\nRun scoreboard (best mean score first):\n"
+        + runs.head(10).to_string(
             index=False,
             float_format=lambda value: f"{value:.3f}",
         )

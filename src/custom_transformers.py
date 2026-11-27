@@ -112,6 +112,20 @@ class TemporalTargetEncoder(BaseEstimator, TransformerMixin):
             }
         return self
 
+    def get_feature_names_out(self, input_features=None):
+        if self.n_features_in_ is None:
+            raise RuntimeError("TemporalTargetEncoder must be fitted first.")
+        if input_features is None:
+            input_features = [
+                f"x{index}" for index in range(self.n_features_in_)
+            ]
+        feature_names = np.asarray(input_features, dtype=object)
+        if len(feature_names) != self.n_features_in_:
+            raise ValueError(
+                "input_features length must match the number of fitted features."
+            )
+        return feature_names
+
     def fit_transform(self, X, y=None):
         if y is None:
             raise ValueError("TemporalTargetEncoder requires y.")
