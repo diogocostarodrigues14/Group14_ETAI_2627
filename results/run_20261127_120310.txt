@@ -1,0 +1,84 @@
+Run: 20261127_120310
+Model: xgboost  params={'n_estimators': 300, 'learning_rate': 0.05, 'max_depth': 4, 'random_state': 42, 'n_jobs': -1}
+Preprocessing: encoder=onehot  scaler=robust  numeric imputer=median
+Upper percentile cap: q=0.99  columns=['prior_mean_purchase_value', 'spend_365d', 'prior_max_purchase_value', 'prior_total_spend']
+CV: yearly expanding window  date_column=purchase_date  initial_train_years=2  gap_days=90
+  validation years: [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']  selection metric: f1
+Feature selection: VoteSelector, min_votes=2 (before tuning)
+Tuning: off
+External test file: data/raw/test.csv  (predictions only; not used for model selection)
+============================================================
+
+Model artifact: models\pipeline_xgboost_20261127_120310.joblib
+
+Latest-model path: models/model.joblib
+
+Rows removed as mostly empty: 65
+
+Yearly validation scores:
+
+ fold  validation_year  train  validation   gap  accuracy  balanced_accuracy  precision  recall    f1  fbeta_2  roc_auc  average_precision
+    1             2017  0.838       0.737 0.102     0.633              0.568      0.675   0.811 0.737    0.780    0.660              0.775
+    2             2018  0.884       0.720 0.165     0.694              0.691      0.710   0.730 0.720    0.726    0.751              0.760
+    3             2019  0.847       0.727 0.120     0.717              0.716      0.731   0.724 0.727    0.725    0.783              0.832
+    4             2020  0.848       0.722 0.126     0.670              0.658      0.723   0.721 0.722    0.721    0.722              0.811
+    5             2021  0.827       0.726 0.101     0.711              0.713      0.757   0.697 0.726    0.708    0.790              0.844
+    6             2022  0.808       0.697 0.112     0.689              0.691      0.657   0.742 0.697    0.723    0.772              0.792
+    7             2023  0.814       0.657 0.157     0.662              0.683      0.803   0.556 0.657    0.592    0.740              0.826
+    8             2024  0.800       0.761 0.039     0.715              0.705      0.769   0.752 0.761    0.756    0.791              0.861
+    9             2025  0.800       0.762 0.038     0.679              0.632      0.714   0.816 0.762    0.794    0.766              0.861
+
+Threshold selected by mean yearly F1: 0.350
+
+The threshold and the following OOF classification report use the same temporal OOF predictions; treat them as model-selection results, not an independent final performance estimate.
+
+Threshold comparison by validation year:
+
+ threshold  oof_f1  f1_2017  f1_2018  f1_2019  f1_2020  f1_2021  f1_2022  f1_2023  f1_2024  f1_2025  mean_year_f1
+     0.300   0.733    0.754    0.719    0.718    0.740    0.737    0.681    0.726    0.765    0.797         0.737
+     0.350   0.738    0.755    0.733    0.720    0.736    0.746    0.695    0.707    0.780    0.810         0.743
+     0.400   0.736    0.752    0.729    0.735    0.727    0.738    0.695    0.708    0.778    0.800         0.740
+     0.425   0.736    0.749    0.728    0.741    0.737    0.738    0.703    0.696    0.773    0.789         0.739
+     0.450   0.731    0.747    0.724    0.732    0.730    0.731    0.713    0.685    0.768    0.789         0.735
+     0.475   0.724    0.743    0.723    0.722    0.722    0.722    0.705    0.669    0.765    0.785         0.728
+     0.500   0.721    0.737    0.720    0.727    0.722    0.726    0.697    0.657    0.761    0.762         0.723
+     0.525   0.715    0.735    0.716    0.726    0.712    0.728    0.690    0.641    0.753    0.745         0.716
+     0.550   0.707    0.731    0.704    0.724    0.707    0.718    0.686    0.620    0.747    0.740         0.709
+     0.575   0.701    0.728    0.700    0.719    0.702    0.709    0.686    0.593    0.745    0.742         0.703
+     0.600   0.692    0.725    0.696    0.713    0.689    0.697    0.678    0.570    0.740    0.737         0.694
+
+Out-of-fold predictions, development set (threshold 0.35, n=5714):
+
+        predicted 0  predicted 1
+true 0         1066         1422
+true 1          510         2716
+
+              precision    recall  f1-score   support
+
+           0       0.68      0.43      0.52      2488
+           1       0.66      0.84      0.74      3226
+
+    accuracy                           0.66      5714
+   macro avg       0.67      0.64      0.63      5714
+weighted avg       0.67      0.66      0.64      5714
+
+
+Submission file: results\submission_xgboost_20261127_120310.csv
+
+Features kept: 15 of 37
+numeric__Total a Pagar
+numeric__Total Desc_ Linha
+numeric__Custo
+numeric__days_since_previous_purchase
+numeric__prior_purchase_count
+numeric__prior_total_spend
+numeric__prior_std_purchase_value
+numeric__prior_mean_gap_days
+numeric__prior_std_gap_days
+numeric__recency_to_mean_gap_ratio
+numeric__spend_recent_share_90d
+numeric__purchase_count_90d
+numeric__purchase_count_365d
+numeric__spend_90d
+numeric__spend_365d
