@@ -58,6 +58,29 @@ def cross_validate_pipeline(
     return fold_scores, oof_proba
 
 
+def yearly_score_summary(fold_scores, metric, partial_year=None):
+    complete_scores = fold_scores
+    partial_score = None
+    if partial_year is not None and "validation_year" in fold_scores.columns:
+        complete_scores = fold_scores[
+            fold_scores["validation_year"] != partial_year
+        ]
+        partial_scores = fold_scores[
+            fold_scores["validation_year"] == partial_year
+        ][metric]
+        if not partial_scores.empty:
+            partial_score = float(partial_scores.iloc[0])
+
+    if complete_scores.empty:
+        raise ValueError("No complete validation years are available.")
+
+    return {
+        "mean": float(complete_scores[metric].mean()),
+        "std": float(complete_scores[metric].std(ddof=1)),
+        "partial_score": partial_score,
+    }
+
+
 def threshold_scores_by_year(
     y_true,
     probabilities,
@@ -72,7 +95,8 @@ def threshold_scores_by_year(
 
     y = np.asarray(y_true)
     proba = np.asarray(probabilities, dtype=float)
-    years = pd.to_datetime(pd.Series(dates), errors="coerce").dt.year.to_numpy()
+    date_values = pd.to_datetime(pd.Series(dates), errors="coerce")
+    years = date_values.dt.year.to_numpy()
     valid = np.isfinite(proba) & pd.notna(y) & pd.notna(years)
     if not valid.any():
         raise ValueError("No out-of-fold probabilities are available for threshold analysis.")
@@ -80,6 +104,12 @@ def threshold_scores_by_year(
     y = y[valid].astype(int)
     proba = proba[valid]
     years = years[valid].astype(int)
+    latest_date = date_values.dropna().max()
+    partial_year = (
+        int(latest_date.year)
+        if latest_date.month < 12
+        else None
+    )
     rows = []
 
     for threshold in thresholds:
@@ -89,6 +119,7 @@ def threshold_scores_by_year(
             "oof_f1": f1_score(y, predictions, zero_division=0),
         }
         annual_f1 = []
+        annual_scores = {}
         for year in sorted(np.unique(years)):
             year_mask = years == year
             score = f1_score(
@@ -98,7 +129,34 @@ def threshold_scores_by_year(
             )
             row[f"f1_{year}"] = score
             annual_f1.append(score)
+            annual_scores[year] = score
         row["mean_year_f1"] = float(np.mean(annual_f1))
+        complete_year_f1 = [
+            score
+            for year, score in annual_scores.items()
+            if year != partial_year
+        ]
+        row["mean_complete_year_f1"] = (
+            float(np.mean(complete_year_f1))
+            if complete_year_f1
+            else np.nan
+        )
+        row["f1_partial_year"] = (
+            annual_scores.get(partial_year, np.nan)
+            if partial_year is not None
+            else np.nan
+        )
         rows.append(row)
 
-    return pd.DataFrame(rows)
+    result = pd.DataFrame(rows)
+    result.attrs["partial_year"] = partial_year
+    return result
+
+
+def select_threshold_by_oof_f1(threshold_scores):
+    if threshold_scores.empty:
+        raise ValueError("Cannot select a threshold from an empty score table.")
+    return threshold_scores.sort_values(
+        ["oof_f1", "threshold"],
+        ascending=[False, True],
+    ).iloc[0]

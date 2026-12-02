@@ -24,8 +24,21 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     cv = config.get("cv", {})
     yearly_cv = config.get("yearly_cv")
     tuning = config.get("tuning", {})
-    tuning_line = (f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} folds, nested CV  "
-                   f"random_state={tuning['random_state']}" if tuning.get("enabled") else "off")
+    if not tuning.get("enabled"):
+        tuning_line = "off"
+    elif yearly_cv:
+        tuning_line = (
+            f"Optuna, {tuning['n_trials']} trials, nested yearly CV "
+            f"(inner initial_train_years="
+            f"{yearly_cv.get('inner_initial_train_years', 1)}; "
+            "fold count varies by outer period)  "
+            f"random_state={tuning['random_state']}"
+        )
+    else:
+        tuning_line = (
+            f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} folds, "
+            f"nested CV  random_state={tuning['random_state']}"
+        )
     selection = config.get("feature_selection") or {}
     selection_line = (f"VoteSelector, min_votes={selection.get('min_votes', 2)} (before tuning)"
                       if selection.get("enabled") else "off")
