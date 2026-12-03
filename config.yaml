@@ -22,19 +22,8 @@ data:
     std_column: prior_std_gap_days
 
 model:
-  type: xgboost
-  params:
-    n_estimators: 217
-    learning_rate: 0.0426
-    max_depth: 2
-    min_child_weight: 6.17
-    subsample: 0.767
-    colsample_bytree: 0.94
-    reg_lambda: 1.0
-    reg_alpha: 0.1
-    gamma: 1.0
-    random_state: 42
-    n_jobs: -1
+  type: hist_gradient_boosting
+  params: {max_iter: 140,learning_rate: 0.025406298741227296,max_leaf_nodes: 5,min_samples_leaf: 26,l2_regularization: 5.659662282118162,max_bins: 128,early_stopping: false,random_state: 42}
     
 
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
@@ -112,7 +101,7 @@ diagnostics:
     prior_mean_gap_days: {min: 0}    
     prior_std_gap_days: {min: 0}
     prior_std_purchase_value: {min: 0}      
-  redundant_columns: [Total Bruto, Total Liquido, spend_30d, spend_180d, purchase_count_30d, purchase_count_180d, Total Imp_]
+  redundant_columns: [Total Bruto, Total Liquido, spend_30d, purchase_count_30d, purchase_count_180d, Total Imp_]
   id_column: ID
   customer_column: customer_id
   abs_columns: [Total a Pagar, Total Bruto, Total Liquido, Total Imp_, Total Portes, Total Desc_ Global, Total Desc_ Linha, Custo, prior_total_spend, prior_mean_purchase_value, prior_min_purchase_value, prior_max_purchase_value, spend_30d, spend_90d, spend_180d, spend_365d]
@@ -144,7 +133,6 @@ preprocessing:
     - recency_to_mean_gap_ratio
     - purchase_rate_recent_vs_older_log_diff
     - spend_recent_share_90d
-    - basket_vs_history_log_diff
     - purchase_count_90d
     - purchase_count_365d
     - spend_90d
@@ -153,6 +141,7 @@ preprocessing:
     - single_purchase_flag
     - two_purchase_flag
     - purchase_month
+    - is_month_boundary
   categorical_features: 
     - payment_type
     - salesperson
@@ -161,6 +150,7 @@ preprocessing:
     - zone_transport_method
     - warehouse
     - document_series
+    - purchase_day_of_week
     - purchase_quarter
   categorical_encoders:
     onehot:
@@ -169,6 +159,7 @@ preprocessing:
       - commercial_zone
       - warehouse
       - document_series
+      - purchase_day_of_week
       - purchase_quarter
     target:
       - transport_method
@@ -183,9 +174,6 @@ preprocessing:
     - days_since_previous_purchase
   # Random state used by encoders that require it.
   random_state: 42
-  imputation:
-    numeric_strategy: "median"        
-    categorical_strategy: "most_frequent"
   imputation_strategies:
     # --- GRUPO 1: CASCATA TEMPORAL (O Histórico) ---
     # Usa a mediana das compras anteriores do cliente; sem histórico, a mediana global anterior.
@@ -203,16 +191,30 @@ preprocessing:
     # --- GRUPO 3: JANELAS DE ZERO (Ausência de Ação) ---
     # Se está NaN nas janelas recentes, é porque não gastou nem comprou nada nesses dias.
     spend_90d: "zero"
-    spend_365d: "zero"
     purchase_count_90d: "zero"
     purchase_count_365d: "zero"
     invoice_count_current_purchase: "zero"
+
+    # Training rows use prior customer excesses, falling back to prior global excesses.
+    # Validation/inference uses customer medians learned on the training fold, then global.
+    spend_365d: "median_excess_over_spend_180d"
     
     # --- GRUPO 4: CATEGÓRICAS ---
     payment_type: "Desconhecido"
     salesperson: "Desconhecido"
     transport_method: "Desconhecido"
     warehouse: "Desconhecido"
+  conditional_imputation:
+    new_customer_flag_column: new_customer_flag
+    # Apply only to originally missing values for new customers.
+    zero_when_new_customer:
+      - prior_mean_purchase_value
+      - prior_min_purchase_value
+      - prior_max_purchase_value
+      - spend_365d
+    values_when_new_customer:
+      days_since_previous_purchase: -1
+      prior_mean_gap_days: -1
   # Learned on each training fold only; real NaNs still use the imputers below.
   percentile_cap:
     quantile: 0.99

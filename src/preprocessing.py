@@ -15,6 +15,7 @@ from logging import config
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
@@ -250,6 +251,78 @@ def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
         ("categorical", categorical_pipeline, categorical_features),
         ("indicators", "passthrough", indicator_cols),
     ])
+
+def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+
+    if "purchase_date" in df.columns:
+        date = pd.to_datetime(df["purchase_date"], errors="coerce")
+        df["purchase_month"] = date.dt.month
+        df["purchase_quarter"] = date.dt.quarter
+        df["purchase_day_of_week"] = date.dt.day_name()
+        day_of_month = date.dt.day
+        days_in_month = date.dt.days_in_month
+        df["is_month_boundary"] = (
+            day_of_month.le(5) | day_of_month.ge(days_in_month - 4)
+        ).fillna(False).astype(int)
+
+    required = {
+        "days_since_previous_purchase",
+        "prior_mean_gap_days",
+        "purchase_count_90d",
+        "purchase_count_365d",
+        "spend_90d",
+        "spend_180d",
+        "Total a Pagar",
+        "prior_mean_purchase_value",
+        "commercial_zone",
+        "transport_method",
+    }
+    missing = sorted(required - set(df.columns))
+    if missing:
+        raise KeyError(f"Cannot create engineered features; columns not found: {missing}")
+
+    recency_ratio = df["days_since_previous_purchase"].div(
+        df["prior_mean_gap_days"].replace(0, np.nan)
+    )
+    if "new_customer_flag" in df.columns:
+        recency_ratio = recency_ratio.mask(df["new_customer_flag"].eq(1), -1)
+    df["recency_to_mean_gap_ratio"] = recency_ratio.fillna(-1)
+
+    older_purchase_count = df["purchase_count_365d"] - df["purchase_count_90d"]
+    older_purchase_rate = older_purchase_count.where(older_purchase_count >= 0) / 275
+    recent_purchase_rate = df["purchase_count_90d"] / 90
+    df["purchase_rate_recent_vs_older_log_diff"] = (
+        np.log1p(recent_purchase_rate) - np.log1p(older_purchase_rate)
+    )
+
+    spend_180d_denominator = df["spend_180d"].mask(
+        df["spend_180d"].eq(0),
+        1,
+    )
+    df["spend_recent_share_90d"] = df["spend_90d"].div(
+        spend_180d_denominator
+    )
+
+    df["zone_transport_method"] = (
+        df["commercial_zone"].astype("string").fillna("missing")
+        + "__"
+        + df["transport_method"].astype("string").fillna("missing")
+    )
+
+    return df
+
+
+class FeatureEngineeringTransformer(BaseEstimator, TransformerMixin):
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        if not isinstance(X, pd.DataFrame):
+            raise TypeError("Feature engineering requires a pandas DataFrame.")
+        return add_engineered_features(X)
+
+
 def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     
     # 1. Ler as configurações do YAML
@@ -264,6 +337,7 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     
     # Ler as nossas novas estratégias
     estrategias_imputacao = preprocessing_config.get("imputation_strategies", {})
+    conditional_imputation = preprocessing_config.get("conditional_imputation", {})
     percentile_cap = preprocessing_config.get("percentile_cap", {})
     cap_columns = percentile_cap.get("columns", [])
     # Qual é a coluna que identifica o cliente? (Ajusta se no teu código for 'customer_id')
@@ -325,13 +399,31 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
             ),
         ))
 
-    preprocessing_steps.extend([
+    preprocessing_steps.append(
         # Imputação Temporal (precisa do ID do cliente vivo)
         ("imputacao_inteligente", ImputadorTemporalAvancado(
             dicionario_estrategias=estrategias_imputacao,
-            coluna_cliente=coluna_cliente
-        )),
+            coluna_cliente=coluna_cliente,
+            new_customer_flag_column=conditional_imputation.get(
+                "new_customer_flag_column"
+            ),
+            zero_columns_when_new_customer=conditional_imputation.get(
+                "zero_when_new_customer",
+                [],
+            ),
+            values_when_new_customer=conditional_imputation.get(
+                "values_when_new_customer",
+                {},
+            ),
+        ))
+    )
 
+    if preprocessing_config.get("add_engineered_features", False):
+        preprocessing_steps.append(
+            ("feature_engineering", FeatureEngineeringTransformer())
+        )
+
+    preprocessing_steps.extend([
         # Log transform — depois da imputação, sem NaNs
         ("log_transform", LogTransformer(columns=log_columns)),
 
@@ -358,54 +450,3 @@ def split_dev_test(X, y, extras, test_size: float, random_state: int):
         X, y, extras, test_size=test_size, random_state=random_state, stratify=y
     )
     return X_dev, X_test, y_dev, y_test, extras_dev, extras_test
-
-def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-
-    if "purchase_date" in df.columns:
-        date = pd.to_datetime(df["purchase_date"], errors="coerce")
-        df["purchase_month"] = date.dt.month
-        df["purchase_quarter"] = date.dt.quarter
-
-    required = {
-        "days_since_previous_purchase",
-        "prior_mean_gap_days",
-        "purchase_count_90d",
-        "purchase_count_365d",
-        "spend_90d",
-        "spend_365d",
-        "Total a Pagar",
-        "prior_mean_purchase_value",
-        "commercial_zone",
-        "transport_method",
-    }
-    missing = sorted(required - set(df.columns))
-    if missing:
-        raise KeyError(f"Cannot create engineered features; columns not found: {missing}")
-
-    df["recency_to_mean_gap_ratio"] = df["days_since_previous_purchase"].div(
-        df["prior_mean_gap_days"].replace(0, np.nan)
-    )
-
-    older_purchase_count = df["purchase_count_365d"] - df["purchase_count_90d"]
-    older_purchase_rate = older_purchase_count.where(older_purchase_count >= 0) / 275
-    recent_purchase_rate = df["purchase_count_90d"] / 90
-    df["purchase_rate_recent_vs_older_log_diff"] = (
-        np.log1p(recent_purchase_rate) - np.log1p(older_purchase_rate)
-    )
-
-    df["spend_recent_share_90d"] = df["spend_90d"].div(
-        df["spend_365d"].replace(0, np.nan)
-    )
-
-    df["basket_vs_history_log_diff"] = (
-        np.log1p(df["Total a Pagar"]) - np.log1p(df["prior_mean_purchase_value"])
-    )
-
-    df["zone_transport_method"] = (
-        df["commercial_zone"].astype("string").fillna("missing")
-        + "__"
-        + df["transport_method"].astype("string").fillna("missing")
-    )
-
-    return df

@@ -195,22 +195,56 @@ class TemporalTargetEncoder(BaseEstimator, TransformerMixin):
         return category
 
 class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
-    def __init__(self, dicionario_estrategias, coluna_cliente='customer_id'):
+    def __init__(
+        self,
+        dicionario_estrategias,
+        coluna_cliente='customer_id',
+        coluna_data='purchase_date',
+        new_customer_flag_column=None,
+        zero_columns_when_new_customer=None,
+        values_when_new_customer=None,
+    ):
         self.dicionario_estrategias = dicionario_estrategias
         self.coluna_cliente = coluna_cliente
+        self.coluna_data = coluna_data
+        self.new_customer_flag_column = new_customer_flag_column
+        self.zero_columns_when_new_customer = zero_columns_when_new_customer
+        self.values_when_new_customer = values_when_new_customer
         self.medias_finais_treino_ = {}
         self.medias_cliente_treino_ = {}
         self.medianas_finais_treino_ = {}
         self.medianas_cliente_treino_ = {}
+        self.mediana_excesso_treino_ = {}
+        self.mediana_excesso_cliente_treino_ = {}
         self.valores_fallback_treino_ = {}
 
     def fit(self, X, y=None):
+        conditional_columns = list(self.zero_columns_when_new_customer or [])
+        conditional_values = dict(self.values_when_new_customer or {})
+        conditional_columns.extend(conditional_values)
+        if conditional_columns:
+            required_columns = [
+                self.new_customer_flag_column,
+                *conditional_columns,
+            ]
+            missing_columns = [
+                column for column in required_columns
+                if column not in X.columns
+            ]
+            if missing_columns:
+                raise KeyError(
+                    "New-customer conditional-imputation columns not found: "
+                    f"{missing_columns}"
+                )
+
         # Memoriza apenas informações calculadas no treino.
         self.valores_fallback_treino_ = {}
         self.medias_finais_treino_ = {}
         self.medias_cliente_treino_ = {}
         self.medianas_finais_treino_ = {}
         self.medianas_cliente_treino_ = {}
+        self.mediana_excesso_treino_ = {}
+        self.mediana_excesso_cliente_treino_ = {}
         for col in X.columns:
             if pd.api.types.is_numeric_dtype(X[col]):
                 fallback = X[col].median()
@@ -224,7 +258,49 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                 )
 
         for col, estrategia in self.dicionario_estrategias.items():
-            if estrategia == 'expanding_mean':
+            if estrategia == 'median_excess_over_spend_180d':
+                required_columns = [col, "spend_180d", self.coluna_data]
+                missing_columns = [
+                    column for column in required_columns
+                    if column not in X.columns
+                ]
+                if missing_columns:
+                    raise KeyError(
+                        "Annual-spend excess imputation requires columns: "
+                        f"{missing_columns}"
+                    )
+                dates = self._parse_dates(X)
+                annual_spend = pd.to_numeric(X[col], errors="coerce")
+                half_year_spend = pd.to_numeric(
+                    X["spend_180d"],
+                    errors="coerce",
+                )
+                observed = (
+                    annual_spend.notna()
+                    & half_year_spend.notna()
+                    & dates.notna()
+                )
+                excess = (annual_spend - half_year_spend).where(observed)
+                excess = excess.clip(lower=0)
+                median_excess = excess.median()
+                self.mediana_excesso_treino_[col] = (
+                    float(median_excess) if pd.notna(median_excess) else 0.0
+                )
+                customer_excesses = {}
+                if self.coluna_cliente in X.columns:
+                    for customer, value in zip(
+                        X.loc[observed, self.coluna_cliente],
+                        excess.loc[observed],
+                    ):
+                        if pd.isna(customer):
+                            continue
+                        key = self._customer_key(customer)
+                        customer_excesses.setdefault(key, []).append(float(value))
+                self.mediana_excesso_cliente_treino_[col] = {
+                    customer: float(np.median(values))
+                    for customer, values in customer_excesses.items()
+                }
+            elif estrategia == 'expanding_mean':
                 self.medias_finais_treino_[col] = X[col].mean()
                 if self.coluna_cliente in X.columns:
                     self.medias_cliente_treino_[col] = (
@@ -247,7 +323,13 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             if col not in X_out.columns:
                 continue
 
-            if estrategia == 'expanding_mean':
+            if estrategia == 'median_excess_over_spend_180d':
+                self._impute_annual_spend_expanding(
+                    X,
+                    X_out,
+                    col,
+                )
+            elif estrategia == 'expanding_mean':
                 global_sum = 0.0
                 global_count = 0
                 customer_sums = {}
@@ -317,7 +399,7 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             if col not in self.dicionario_estrategias:
                 X_out[col] = X_out[col].fillna(fallback)
 
-        return X_out
+        return self._apply_new_customer_conditional_imputation(X, X_out)
 
     def transform(self, X):
         X_out = X.copy()
@@ -328,7 +410,47 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
                 continue
 
             # Usa apenas informação aprendida no fit, nunca dados da validação/teste.
-            if estrategia == 'expanding_mean':
+            if estrategia == 'median_excess_over_spend_180d':
+                dates = self._parse_dates(X)
+                half_year_spend = pd.to_numeric(
+                    X_out["spend_180d"],
+                    errors="coerce",
+                )
+                half_year_fallback = self.valores_fallback_treino_.get(
+                    "spend_180d",
+                    0.0,
+                )
+                half_year_spend = half_year_spend.fillna(half_year_fallback)
+                undated = dates.isna()
+                half_year_spend = half_year_spend.mask(
+                    undated & pd.to_numeric(X["spend_180d"], errors="coerce").isna(),
+                    0.0,
+                )
+                excess_medians = self.mediana_excesso_cliente_treino_[col]
+                global_excess_median = self.mediana_excesso_treino_[col]
+                if self.coluna_cliente in X.columns:
+                    customer_excess_medians = X[self.coluna_cliente].map(
+                        lambda customer: (
+                            excess_medians.get(
+                                self._customer_key(customer),
+                                np.nan,
+                            )
+                            if pd.notna(customer)
+                            else np.nan
+                        )
+                    )
+                    excess_to_add = customer_excess_medians.fillna(
+                        global_excess_median
+                    )
+                else:
+                    excess_to_add = global_excess_median
+                estimate = half_year_spend + excess_to_add
+                estimate = estimate.mask(undated, half_year_spend)
+                X_out["spend_180d"] = half_year_spend
+                X_out[col] = pd.to_numeric(X_out[col], errors="coerce").fillna(
+                    estimate
+                )
+            elif estrategia == 'expanding_mean':
                 if self.coluna_cliente in X_out.columns:
                     medias_cliente = X_out[self.coluna_cliente].map(
                         self.medias_cliente_treino_.get(col, {})
@@ -356,7 +478,123 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         for col, fallback in self.valores_fallback_treino_.items():
             if col not in self.dicionario_estrategias:
                 X_out[col] = X_out[col].fillna(fallback)
-                
+
+        return self._apply_new_customer_conditional_imputation(X, X_out)
+
+    def _impute_annual_spend_expanding(self, X, X_out, annual_column):
+        dates = self._parse_dates(X).reset_index(drop=True)
+        annual_spend = pd.to_numeric(
+            X[annual_column],
+            errors="coerce",
+        ).reset_index(drop=True)
+        half_year_spend = pd.to_numeric(
+            X["spend_180d"],
+            errors="coerce",
+        ).reset_index(drop=True)
+        observed_excess = (
+            annual_spend - half_year_spend
+        ).where(annual_spend.notna() & half_year_spend.notna()).clip(lower=0)
+
+        imputed_annual = annual_spend.copy()
+        imputed_half_year = half_year_spend.copy()
+        prior_excesses = []
+        prior_half_year_spends = []
+        prior_customer_excesses = {}
+
+        dated_positions = dates[dates.notna()]
+        for current_date in dated_positions.sort_values(
+            kind="stable"
+        ).drop_duplicates():
+            positions = np.flatnonzero(dates.eq(current_date).to_numpy())
+            excess_fallback = (
+                float(np.median(prior_excesses)) if prior_excesses else 0.0
+            )
+            half_year_fallback = (
+                float(np.median(prior_half_year_spends))
+                if prior_half_year_spends
+                else 0.0
+            )
+
+            for position in positions:
+                if pd.isna(imputed_half_year.iloc[position]):
+                    imputed_half_year.iloc[position] = half_year_fallback
+                if pd.isna(imputed_annual.iloc[position]):
+                    row_excess_fallback = excess_fallback
+                    customer = (
+                        X[self.coluna_cliente].iloc[position]
+                        if self.coluna_cliente in X.columns
+                        else None
+                    )
+                    customer_excesses = (
+                        prior_customer_excesses.get(
+                            self._customer_key(customer),
+                            [],
+                        )
+                        if pd.notna(customer)
+                        else []
+                    )
+                    if customer_excesses:
+                        row_excess_fallback = float(
+                            np.median(customer_excesses)
+                        )
+                    imputed_annual.iloc[position] = (
+                        imputed_half_year.iloc[position] + row_excess_fallback
+                    )
+
+            if self.coluna_cliente in X.columns:
+                for position in positions:
+                    value = observed_excess.iloc[position]
+                    customer = X[self.coluna_cliente].iloc[position]
+                    if pd.isna(value) or pd.isna(customer):
+                        continue
+                    key = self._customer_key(customer)
+                    prior_customer_excesses.setdefault(key, []).append(float(value))
+
+            prior_half_year_spends.extend(
+                half_year_spend.iloc[positions]
+                .dropna()
+                .astype(float)
+                .tolist()
+            )
+            prior_excesses.extend(
+                observed_excess.iloc[positions]
+                .dropna()
+                .astype(float)
+                .tolist()
+            )
+
+        undated_positions = np.flatnonzero(dates.isna().to_numpy())
+        for position in undated_positions:
+            if pd.isna(imputed_half_year.iloc[position]):
+                imputed_half_year.iloc[position] = 0.0
+            if pd.isna(imputed_annual.iloc[position]):
+                imputed_annual.iloc[position] = imputed_half_year.iloc[position]
+
+        X_out["spend_180d"] = imputed_half_year.to_numpy()
+        X_out[annual_column] = imputed_annual.to_numpy()
+
+    def _parse_dates(self, X):
+        if self.coluna_data not in X.columns:
+            raise KeyError(
+                "Annual-spend excess imputation requires the date column "
+                f"'{self.coluna_data}'."
+            )
+        return pd.to_datetime(X[self.coluna_data], errors="coerce")
+
+    def _apply_new_customer_conditional_imputation(self, X, X_out):
+        zero_columns = list(self.zero_columns_when_new_customer or [])
+        conditional_values = dict(self.values_when_new_customer or {})
+        columns = list(dict.fromkeys([*zero_columns, *conditional_values]))
+        if not columns:
+            return X_out
+
+        is_new_customer = X[self.new_customer_flag_column].eq(1)
+        for column in zero_columns:
+            should_fill = is_new_customer & X[column].isna()
+            X_out.loc[should_fill, column] = 0
+        for column, value in conditional_values.items():
+            should_fill = is_new_customer & X[column].isna()
+            X_out.loc[should_fill, column] = value
         return X_out
 
     @staticmethod

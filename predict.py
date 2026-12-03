@@ -5,7 +5,7 @@ import joblib
 import pandas as pd
 import yaml
 
-from src.preprocessing import add_engineered_features, clean_dataset, split_features_target
+from src.preprocessing import clean_dataset, split_features_target
 
 
 def predict(
@@ -17,9 +17,6 @@ def predict(
     """Preprocess raw rows and return their IDs, probabilities, and predictions."""
     clean = clean_dataset(df, config["diagnostics"])
     preprocessing = config.get("preprocessing", {})
-    if preprocessing.get("add_engineered_features", False):
-        clean = add_engineered_features(clean)
-
     mnar_sources = preprocessing.get("mnar_indicator_sources", [])
     X, _ = split_features_target(clean, config["data"], mnar_sources)
     probabilities = pipeline.predict_proba(X)[:, 1]

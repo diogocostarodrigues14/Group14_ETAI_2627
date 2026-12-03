@@ -20,7 +20,6 @@ from src.evaluate_yearly import (
 )
 from src.model import build_pipeline
 from src.preprocessing import (
-    add_engineered_features,
     clean_dataset,
     drop_duplicate_rows,
     drop_empty_rows,
@@ -51,9 +50,6 @@ def main():
     df = load_data(train_path)
     df_clean, n_empty = drop_empty_rows(df, min_missing_share=0.9)
     df_clean = clean_dataset(df_clean, config["diagnostics"])
-    if config["preprocessing"].get("add_engineered_features", False):
-        df_clean = add_engineered_features(df_clean)
-
     mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
     X_dev, y_dev = split_features_target(df_clean, config["data"], mnar_sources)
 

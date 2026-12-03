@@ -9,7 +9,6 @@ import optuna
 from sklearn.model_selection import TimeSeriesSplit 
 
 from src.preprocessing import (
-    add_engineered_features, 
     apply_log_transform,
     drop_duplicate_rows, 
     drop_empty_rows, 
@@ -46,9 +45,6 @@ def main():
     
     print(df_clean.columns.tolist())
 
-    if config["preprocessing"].get("add_engineered_features", False):
-        df_clean = add_engineered_features(df_clean)
-
     mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
     
     # Lembra-te: O ID do cliente (id_costumer) TEM de transitar para o X_dev!
@@ -62,8 +58,6 @@ def main():
         df_test = load_data(test_path)
         
         df_test_clean = clean_dataset(df_test, config["diagnostics"])
-        if config["preprocessing"].get("add_engineered_features", False):
-            df_test_clean = add_engineered_features(df_test_clean)
         X_test, _ = split_features_target(df_test_clean, config["data"], mnar_sources)
 
     # =========================================================
