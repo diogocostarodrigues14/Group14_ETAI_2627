@@ -75,6 +75,12 @@ output:
   scoreboard: "results/runs.csv"
   model_path: "models/model.joblib"
 
+regression:
+  feature_set: "Without current basket"
+  alpha: 100.0
+  model_path: "models/regression.joblib"
+  output_path: "results/spend_predictions.csv"
+
 diagnostics:             
   validity_rules:
     Total a Pagar: {min: 0}

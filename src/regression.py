@@ -1,8 +1,10 @@
 """Fit and evaluate the 90-day conditional spend models on chronological windows."""
 
 import argparse
+from datetime import date
 from pathlib import Path
 
+import joblib
 import pandas as pd
 import yaml
 from sklearn.base import clone
@@ -142,6 +144,57 @@ def fit_annual_ridge(training_rows, inputs, alpha):
 
 def predict_spend(pipeline, features):
     return pd.Series(pipeline.predict(features).clip(0, None), index=features.index)
+
+
+def train_spend_artifact(train, config, as_of=None):
+    """Fit the configured Ridge on returners with observed, mature spend labels."""
+    data_config = config["data"]
+    settings = config.get("regression", {})
+    return_column = data_config["target"]
+    dates = train["purchase_date"]
+    eligible = dates.notna() & train[return_column].eq(1) & train[SPEND_TARGET].notna()
+    if as_of is not None:
+        eligible &= dates.lt(pd.Timestamp(as_of) - LABEL_WINDOW)
+    training = train.loc[eligible]
+    if training.empty:
+        raise ValueError("No dated returners with observed spend are eligible for training.")
+
+    feature_set = settings.get("feature_set", "Without current basket")
+    inputs = annual_feature_sets()[feature_set]
+    alpha = float(settings.get("alpha", 100.0))
+    return {
+        "pipeline": fit_annual_ridge(training, inputs, alpha),
+        "inputs": inputs,
+        "id_column": config.get("diagnostics", {}).get("id_column", data_config.get("id_column", "ID")),
+        "return_column": return_column,
+        "training_rows": len(training),
+        "latest_training_purchase": dates.loc[eligible].max().date().isoformat(),
+    }
+
+
+def forecast_returning_spend(rows, artifact, decisions=None):
+    """Predict spend for preselected rows or join classification decisions by purchase ID."""
+    id_column = artifact["id_column"]
+    return_column = artifact["return_column"]
+    ids = rows[id_column]
+    if ids.hasnans or not ids.is_unique:
+        raise ValueError("Prediction rows require non-missing, unique purchase IDs.")
+
+    if decisions is not None:
+        classified_ids = decisions[id_column]
+        if classified_ids.hasnans or not classified_ids.is_unique or set(classified_ids) != set(ids):
+            raise ValueError("Classification decisions must contain exactly one row for each purchase ID.")
+        if not decisions[return_column].isin([0, 1]).all():
+            raise ValueError("Classification decisions must be 0 or 1.")
+        positive_ids = decisions.loc[decisions[return_column].eq(1), id_column]
+        rows = rows.set_index(id_column).loc[positive_ids].reset_index()
+
+    result = rows[[id_column]].assign(**{return_column: 1})
+    result[SPEND_TARGET] = (
+        predict_spend(artifact["pipeline"], rows[artifact["inputs"]])
+        if len(rows) else pd.Series(index=rows.index, dtype=float)
+    )
+    return result
 
 
 def spend_metrics(actual_spend, predictions):
@@ -305,15 +358,9 @@ def evaluate_holdout(training_rows, holdout, selected_inputs, selected_alpha):
     return model, predictions, scores
 
 
-def main():
+def evaluate_regression(config, train):
     from src.explainability import explain_spend_ridge
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path("config.yaml"))
-    args = parser.parse_args()
-    with args.config.open(encoding="utf-8") as config_file:
-        config = yaml.safe_load(config_file)
-    train = load_spend_data(args.config.parent / config["data"]["train_path"])
     splits = spend_splits(train)
     development_train = splits["Development training"]
     validation = splits["Development validation"]
@@ -369,6 +416,53 @@ def main():
               .round(2).to_string())
     else:
         print("No high-spend purchase was underestimated.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs="?", choices=("evaluate", "train", "predict"), default="evaluate")
+    parser.add_argument("--config", type=Path, default=Path("config.yaml"))
+    parser.add_argument("--model", type=Path, help="Override the saved Ridge model path.")
+    parser.add_argument("--as-of", type=date.fromisoformat, help="Training reference date (YYYY-MM-DD).")
+    parser.add_argument("--input", type=Path, help="Purchase CSV for prediction.")
+    parser.add_argument("--classification", type=Path, help="CSV with the classifier's decision for each purchase.")
+    parser.add_argument("--output", type=Path, help="Output CSV for spend predictions.")
+    args = parser.parse_args()
+    with args.config.open(encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+
+    root = args.config.parent
+    data_config = config["data"]
+    settings = config.get("regression", {})
+    model_path = args.model or root / settings.get("model_path", "models/regression.joblib")
+    if args.command == "predict":
+        if args.input is None:
+            parser.error("predict requires --input.")
+        raw = pd.read_csv(args.input)
+        decisions = pd.read_csv(args.classification) if args.classification else None
+        predictions = forecast_returning_spend(raw, joblib.load(model_path), decisions)
+        output_path = args.output or root / settings.get("output_path", "results/spend_predictions.csv")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        predictions.to_csv(output_path, index=False)
+        print(f"Spend predictions saved to {output_path} ({len(predictions)} rows).")
+        return
+
+    train = load_spend_data(root / data_config["train_path"])
+    if args.command == "train":
+        as_of = args.as_of
+        if as_of is None and data_config.get("test_path"):
+            batch = load_spend_data(root / data_config["test_path"])
+            as_of = batch["purchase_date"].min()
+        if as_of is not None and pd.isna(pd.Timestamp(as_of)):
+            parser.error("train requires a valid reference date.")
+        artifact = train_spend_artifact(train, config, as_of)
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(artifact, model_path)
+        print(f"Ridge trained on {artifact['training_rows']} purchases through "
+              f"{artifact['latest_training_purchase']} and saved to {model_path}.")
+        return
+
+    evaluate_regression(config, train)
 
 
 if __name__ == "__main__":

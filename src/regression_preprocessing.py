@@ -1,6 +1,10 @@
 """Row-level cleaning for the 90-day spend regression."""
 
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.utils.validation import check_is_fitted
+
+from src.custom_transformers import ImputadorTemporalAvancado
 
 
 BILLION_EURO_VALUE = 1_000_000_000
@@ -35,3 +39,43 @@ def mask_inconsistent_annual_spend(features: pd.DataFrame) -> pd.DataFrame:
     return features.drop(columns="prior_total_spend").assign(
         spend_365d=annual_spend.mask(invalid)
     )
+
+
+class AnnualSpendImputer(TransformerMixin, BaseEstimator):
+    """Fill annual spend from prior customer history and keep its missingness indicator."""
+
+    _history_columns = ["customer_id", "purchase_date", "spend_180d", "spend_365d"]
+
+    def fit(self, X, y=None):
+        cleaned = self._clean(X)
+        self.imputer_ = ImputadorTemporalAvancado(
+            {"spend_365d": "median_excess_over_spend_180d"}
+        ).fit(cleaned[self._history_columns])
+        return self
+
+    def fit_transform(self, X, y=None):
+        cleaned = self._clean(X)
+        self.imputer_ = ImputadorTemporalAvancado(
+            {"spend_365d": "median_excess_over_spend_180d"}
+        )
+        imputed = self.imputer_.fit_transform(cleaned[self._history_columns])
+        return self._finish(X, cleaned, imputed)
+
+    def transform(self, X):
+        check_is_fitted(self, "imputer_")
+        cleaned = self._clean(X)
+        imputed = self.imputer_.transform(cleaned[self._history_columns])
+        return self._finish(X, cleaned, imputed)
+
+    @staticmethod
+    def _clean(features):
+        return mask_inconsistent_annual_spend(mask_billion_euro_values(features))
+
+    @staticmethod
+    def _finish(original, cleaned, imputed):
+        annual = cleaned["spend_365d"]
+        estimates = imputed["spend_365d"].clip(upper=original["prior_total_spend"])
+        return cleaned.drop(columns=["customer_id", "purchase_date"]).assign(
+            spend_365d=annual.fillna(estimates),
+            annual_spend_was_missing=annual.isna().astype(float),
+        )
