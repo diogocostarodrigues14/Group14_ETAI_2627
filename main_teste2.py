@@ -6,6 +6,7 @@ from datetime import datetime
 
 import joblib
 import optuna
+import pandas as pd
 import yaml
 
 from src.data import load_data
@@ -13,11 +14,12 @@ from src.evaluate import oof_classification_report
 from src.evaluate_yearly import (
     build_scorers,
     cross_validate_pipeline,
+    select_threshold_by_oof_f1,
     threshold_scores_by_year,
+    yearly_score_summary,
 )
 from src.model import build_pipeline
 from src.preprocessing import (
-    add_engineered_features,
     clean_dataset,
     drop_duplicate_rows,
     drop_empty_rows,
@@ -48,9 +50,6 @@ def main():
     df = load_data(train_path)
     df_clean, n_empty = drop_empty_rows(df, min_missing_share=0.9)
     df_clean = clean_dataset(df_clean, config["diagnostics"])
-    if config["preprocessing"].get("add_engineered_features", False):
-        df_clean = add_engineered_features(df_clean)
-
     mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
     X_dev, y_dev = split_features_target(df_clean, config["data"], mnar_sources)
 
@@ -64,6 +63,17 @@ def main():
         gap_days=gap_days,
     )
     outer_years = cv.validation_years(X_dev)
+    latest_date = pd.to_datetime(X_dev[date_column], errors="coerce").max()
+    partial_year = (
+        int(latest_date.year)
+        if latest_date.month < 12
+        else None
+    )
+    partial_year_count = (
+        int(pd.to_datetime(X_dev[date_column]).dt.year.eq(partial_year).sum())
+        if partial_year is not None
+        else 0
+    )
     metrics = cv_config["metrics"]
     selection_metric = cv_config["selection_metric"]
     scorers = build_scorers(metrics)
@@ -107,6 +117,7 @@ def main():
         selection_metric,
         n_jobs,
     )
+    floor_scores.insert(1, "validation_year", outer_years)
     fold_scores, oof_proba = cross_validate_pipeline(
         pipeline,
         X_dev,
@@ -119,13 +130,49 @@ def main():
     fold_scores.insert(1, "validation_year", outer_years)
 
     print("\nNo-model floor")
-    print(f"  {selection_metric}: {floor_scores['validation'].mean():.3f}")
-    print("\nDefault hyperparameters")
-    print(
-        f"  {selection_metric}: {fold_scores['validation'].mean():.3f} ± "
-        f"{fold_scores['validation'].std(ddof=1):.3f}"
+    floor_summary = yearly_score_summary(
+        floor_scores,
+        "validation",
+        partial_year,
     )
-    print(f"  train-validation gap: {fold_scores['gap'].mean():+.3f}")
+    complete_years = [
+        year for year in outer_years if year != partial_year
+    ]
+    print(
+        f"  {selection_metric}: {floor_summary['mean']:.3f} "
+        f"(complete years: {complete_years})"
+    )
+    if floor_summary["partial_score"] is not None:
+        print(
+            f"  {partial_year} partial year: "
+            f"{floor_summary['partial_score']:.3f} "
+            f"(n={partial_year_count})"
+        )
+    print("\nDefault hyperparameters")
+    default_summary = yearly_score_summary(
+        fold_scores,
+        "validation",
+        partial_year,
+    )
+    print(
+        f"  {selection_metric}: {default_summary['mean']:.3f} ± "
+        f"{default_summary['std']:.3f} "
+        f"(complete years: {complete_years})"
+    )
+    if default_summary["partial_score"] is not None:
+        print(
+            f"  {partial_year} partial year: "
+            f"{default_summary['partial_score']:.3f} "
+            f"(n={partial_year_count})"
+        )
+    default_gap_summary = yearly_score_summary(
+        fold_scores,
+        "gap",
+        partial_year,
+    )
+    print(
+        f"  train-validation gap: {default_gap_summary['mean']:+.3f}"
+    )
     print("\nScores by validation year")
     print(fold_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
 
@@ -177,11 +224,22 @@ def main():
             n_jobs=n_jobs,
         )
         final_scores.insert(1, "validation_year", outer_years)
-        print(
-            f"  {selection_metric}: {final_scores['validation'].mean():.3f} ± "
-            f"{final_scores['validation'].std(ddof=1):.3f} "
-            "(honest estimate of the tuned model)"
+        tuned_summary = yearly_score_summary(
+            final_scores,
+            "validation",
+            partial_year,
         )
+        print(
+            f"  {selection_metric}: {tuned_summary['mean']:.3f} ± "
+            f"{tuned_summary['std']:.3f} "
+            f"(honest estimate, complete years: {complete_years})"
+        )
+        if tuned_summary["partial_score"] is not None:
+            print(
+                f"  {partial_year} partial year: "
+                f"{tuned_summary['partial_score']:.3f} "
+                f"(n={partial_year_count})"
+            )
 
         pipeline, study = tune_pipeline(
             pipeline,
@@ -202,39 +260,69 @@ def main():
                 if isinstance(value, float)
                 else f"    {name:<20s} {value}"
             )
-        print("\n" + tuning_report(study, final_scores, selection_metric))
+        print(
+            "\n"
+            + tuning_report(
+                study,
+                final_scores,
+                selection_metric,
+                partial_year=partial_year,
+            )
+        )
 
     threshold_scores = threshold_scores_by_year(
         y_dev,
         oof_proba,
         X_dev[date_column],
     )
-    print("\nTemporal OOF F1 by threshold (compare mean_year_f1 and annual columns)")
+    partial_year = threshold_scores.attrs["partial_year"]
+    print(
+        "\nTemporal OOF F1 by threshold "
+        "(pooled OOF F1 selects the threshold; annual scores are diagnostic)"
+    )
+    if partial_year is not None:
+        print(
+            f"  Partial year: {partial_year} "
+            "(reported separately from the complete-year mean)"
+        )
     print(
         threshold_scores.to_string(
             index=False,
             float_format=lambda value: f"{value:.3f}",
         )
     )
-    best_threshold = threshold_scores.sort_values(
-        ["mean_year_f1", "threshold"],
-        ascending=[False, True],
-    ).iloc[0]
+    best_threshold = select_threshold_by_oof_f1(threshold_scores)
     decision_threshold = float(best_threshold["threshold"])
     print(
-        f"\nSelected threshold: {decision_threshold:.3f} "
-        f"(mean yearly F1={best_threshold['mean_year_f1']:.3f})"
+        f"\nSelected threshold by pooled OOF F1: {decision_threshold:.3f} "
+        f"(pooled F1={best_threshold['oof_f1']:.3f}; "
+        f"mean complete-year F1={best_threshold['mean_complete_year_f1']:.3f})"
     )
+    if partial_year is not None:
+        print(
+            f"  F1 for partial year {partial_year}: "
+            f"{best_threshold['f1_partial_year']:.3f}"
+        )
 
     print(
         f"\nAll metrics ({'tuned model' if tuning_enabled else 'default hyperparameters'}, "
-        "mean ± std)"
+        "mean ± std across complete years)"
     )
     for name in metrics:
-        print(
-            f"  {name:<18s} {final_scores[name].mean():.3f} ± "
-            f"{final_scores[name].std(ddof=1):.3f}"
+        metric_summary = yearly_score_summary(
+            final_scores,
+            name,
+            partial_year,
         )
+        print(
+            f"  {name:<18s} {metric_summary['mean']:.3f} ± "
+            f"{metric_summary['std']:.3f}"
+        )
+        if metric_summary["partial_score"] is not None:
+            print(
+                f"    {partial_year} partial year: "
+                f"{metric_summary['partial_score']:.3f}"
+            )
     print("\nScores by validation year")
     print(final_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
 
@@ -320,13 +408,38 @@ def main():
         for feature in kept_features:
             print(f"  {feature}")
 
+    final_summary = yearly_score_summary(
+        final_scores,
+        selection_metric,
+        partial_year,
+    )
     report_sections = [
         f"Model artifact: {model_path}",
         f"Latest-model path: {latest_model_path}",
         f"Rows removed as mostly empty: {n_empty}",
+        (
+            f"Complete-year {selection_metric}: "
+            f"{final_summary['mean']:.3f} ± {final_summary['std']:.3f} "
+            f"(years: {complete_years})"
+        ),
+        (
+            f"Partial year {partial_year} {selection_metric}: "
+            f"{final_summary['partial_score']:.3f} "
+            f"(n={partial_year_count})"
+            if final_summary["partial_score"] is not None
+            else "No partial validation year."
+        ),
         "Yearly validation scores:",
         final_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"),
-        f"Threshold selected by mean yearly F1: {decision_threshold:.3f}",
+        f"Threshold selected by pooled OOF F1: {decision_threshold:.3f}",
+        f"Mean complete-year F1 at selected threshold: "
+        f"{best_threshold['mean_complete_year_f1']:.3f}",
+        (
+            f"Partial year {partial_year} F1 at selected threshold: "
+            f"{best_threshold['f1_partial_year']:.3f}"
+            if partial_year is not None
+            else "No partial calendar year detected."
+        ),
         "The threshold and the following OOF classification report use the same "
         "temporal OOF predictions; treat them as model-selection results, not an "
         "independent final performance estimate.",
@@ -341,7 +454,14 @@ def main():
     if submission_path:
         report_sections.append(f"Submission file: {submission_path}")
     if tuning_enabled:
-        report_sections.append(tuning_report(study, final_scores, selection_metric))
+        report_sections.append(
+            tuning_report(
+                study,
+                final_scores,
+                selection_metric,
+                partial_year=partial_year,
+            )
+        )
     if selection_enabled:
         report_sections.append(
             f"Features kept: {len(kept_features)} of {len(transformed_features)}\n"
@@ -352,6 +472,10 @@ def main():
     report_config["yearly_cv"] = {
         "date_column": date_column,
         "initial_train_years": initial_train_years,
+        "inner_initial_train_years": config.get("yearly_cv", {}).get(
+            "inner_initial_train_years",
+            1,
+        ),
         "gap_days": gap_days,
         "validation_years": outer_years,
     }
@@ -363,17 +487,35 @@ def main():
         "\n\n".join(report_sections),
     )
 
+    final_validation_summary = yearly_score_summary(
+        final_scores,
+        "validation",
+        partial_year,
+    )
+    untuned_summary = yearly_score_summary(
+        fold_scores,
+        "validation",
+        partial_year,
+    )
+    floor_summary = yearly_score_summary(
+        floor_scores,
+        "validation",
+        partial_year,
+    )
     row = {
         "run": run,
         "data": train_path,
         "model": model_type,
         "tuned": tuning_enabled,
         "metric": selection_metric,
-        "mean": final_scores["validation"].mean(),
-        "std": final_scores["validation"].std(ddof=1),
+        "mean": final_validation_summary["mean"],
+        "std": final_validation_summary["std"],
+        "mean_all_validation_years": final_scores["validation"].mean(),
+        "partial_year": partial_year,
+        "partial_year_score": final_validation_summary["partial_score"],
         "threshold": decision_threshold,
-        "untuned": fold_scores["validation"].mean(),
-        "floor": floor_scores["validation"].mean(),
+        "untuned": untuned_summary["mean"],
+        "floor": floor_summary["mean"],
     }
     for year, score in zip(
         final_scores["validation_year"],

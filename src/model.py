@@ -6,6 +6,7 @@ from sklearn.ensemble import (
 )
 from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import GaussianNB
+from sklearn.neural_network import MLPClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.pipeline import Pipeline
 from src.preprocessing import build_preprocessor2
@@ -13,7 +14,7 @@ from sklearn.random_projection import SparseRandomProjection
 from xgboost import XGBClassifier
 from sklearn.feature_selection import SelectorMixin
 from sklearn.base import BaseEstimator
-
+from sklearn.svm import SVC
 import numpy as np
 
 
@@ -53,8 +54,10 @@ _MODELS = {
     "adaboost": adaboost,
     "gradient_boosting": GradientBoostingClassifier,
     "hist_gradient_boosting": HistGradientBoostingClassifier,
+    "mlp": MLPClassifier,
     "naive_bayes": GaussianNB,
     "xgboost": XGBClassifier,
+    "svm": SVC,
 }
 
 def build_model(model_config: dict):

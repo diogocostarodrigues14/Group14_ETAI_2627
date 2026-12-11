@@ -12,7 +12,7 @@ from src.evaluate import build_scorers, cross_validate_pipeline, cv_report, cros
 from src.model import build_pipeline
 from src.model import build_pipeline
 from src.evaluate import build_scorers
-from src.preprocessing import add_engineered_features, drop_duplicate_rows, drop_empty_rows, split_features_target
+from src.preprocessing import drop_duplicate_rows, drop_empty_rows, split_features_target
 from src.preprocessing import split_features_target, clean_dataset
 import optuna
 import pandas as pd
@@ -41,17 +41,12 @@ def main():
     
     print(df_clean.columns.tolist())
     
-    if config["preprocessing"].get("add_engineered_features", False):
-        df_clean = add_engineered_features(df_clean)
-    
     mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
     X, y = split_features_target(df_clean, config["data"], mnar_sources)
         
     X_dev, y_dev, extras_dev = X, y, extras
     df_test = load_data(test_path)
     df_test_clean = clean_dataset(df_test, config["diagnostics"])
-    if config["preprocessing"].get("add_engineered_features", False):
-        df_test_clean = add_engineered_features(df_test_clean)
     X_test, y_test, extras_test = split_features_target(df_test_clean, config["data"], mnar_sources)
 
     # Nada adaptado ainda 

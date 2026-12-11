@@ -14,7 +14,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
-from src.preprocessing import (
+from src.regression_preprocessing import (
     clean_spend_inputs,
     mask_billion_euro_values,
     mask_inconsistent_annual_spend,

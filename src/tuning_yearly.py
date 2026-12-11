@@ -6,6 +6,8 @@ import pandas as pd
 from sklearn.base import clone
 from sklearn.model_selection import cross_val_score
 
+from src.evaluate_yearly import yearly_score_summary
+
 
 def tune_pipeline(
     pipeline,
@@ -128,6 +130,7 @@ def tuning_report(
     nested_scores: pd.DataFrame,
     selection_metric: str,
     top: int = 5,
+    partial_year: int = None,
 ) -> str:
     trials = study.trials_dataframe(
         attrs=("number", "value", "params", "user_attrs")
@@ -142,14 +145,24 @@ def tuning_report(
         "number": "trial",
         "value": f"mean {selection_metric}",
     })
-    inner = nested_scores["inner_best"].mean()
-    outer = nested_scores["validation"].mean()
+    complete_outer_scores = nested_scores
+    if partial_year is not None and "validation_year" in nested_scores.columns:
+        complete_outer_scores = nested_scores[
+            nested_scores["validation_year"] != partial_year
+        ]
+    inner = complete_outer_scores["inner_best"].mean()
+    outer_summary = yearly_score_summary(
+        nested_scores,
+        "validation",
+        partial_year,
+    )
+    optimism = inner - outer_summary["mean"]
     lines = [
         f"Tuning on the whole development set ({len(study.trials)} Optuna "
         f"trials, metric: {selection_metric})",
         f"Best hyperparameters: {study.best_params}",
         f"Best mean CV score:   {study.best_value:.3f}  "
-        "(the maximum over all trials -- optimistic)",
+        "(the maximum over all trials -- optimistic; may include a partial-year fold)",
         "",
         f"Top {top} trials:",
         trials.sort_values(
@@ -158,8 +171,16 @@ def tuning_report(
         ).head(top).to_string(index=False, float_format=lambda value: f"{value:.3f}"),
         "",
         "Optimism check (nested CV):",
-        f"  tuning score inside the outer folds (inner_best) mean = {inner:.3f}",
-        f"  honest score on the outer folds (validation)     mean = {outer:.3f}",
-        f"  optimism = {inner - outer:+.3f}   -> report the honest one",
+        f"  tuning score (inner_best), complete outer periods mean = {inner:.3f}",
+        f"  honest outer score, complete years                 = "
+        f"{outer_summary['mean']:.3f} ± {outer_summary['std']:.3f}",
     ]
+    if outer_summary["partial_score"] is not None:
+        lines.append(
+            f"  partial year {partial_year} outer score               = "
+            f"{outer_summary['partial_score']:.3f}"
+        )
+    lines.extend([
+        f"  optimism on complete years = {optimism:+.3f}   -> report the honest one",
+    ])
     return "\n".join(lines)
