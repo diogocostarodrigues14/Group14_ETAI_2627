@@ -1,0 +1,25 @@
+# Python 3.12 recommended (the project pyproject.toml specifies >=3.12)
+# Core modelling and data preparation
+numpy>=2.0,<3.0
+pandas>=2.2,<4.0
+scikit-learn>=1.5,<2.0
+scipy>=1.13,<2.0
+PyYAML>=6.0,<7.0
+joblib>=1.4,<2.0
+
+# Model selection and explainability
+optuna>=4.0,<5.0
+shap>=0.46,<1.0
+lime>=0.2.0.1
+
+# Existing classification pipeline and application dependencies
+category-encoders>=2.6.3,<3.0
+xgboost>=2.0,<4.0
+streamlit>=1.38,<2.0
+
+# Reports, charts, notebooks and tests
+matplotlib>=3.8,<4.0
+seaborn>=0.13,<1.0
+jupyter>=1.0,<2.0
+ipykernel>=6.29,<8.0
+pytest>=8.0,<10.0

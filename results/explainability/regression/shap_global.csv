@@ -1,0 +1,12 @@
+feature,mean_absolute_shap_eur
+spend_365d,1095.7295174523263
+purchase_count_180d,320.646970766252
+spend_90d,199.83894702687337
+spend_30d,190.8154023367073
+purchase_count_30d,150.692445475019
+customer_tenure_days,146.74947525696194
+spend_180d,143.1715459134883
+purchase_count_90d,90.53883875813027
+prior_purchase_count,76.76101025129734
+annual_spend_was_missing,0.6481129096310668
+days_since_previous_purchase,0.40370122113814255

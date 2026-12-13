@@ -1,0 +1,7 @@
+selected_model: ridge
+feature_set: shared_annual_imputation
+selection_metric: mean chronological MAE
+mean_validation_mae: 1318.2586637302686
+mean_validation_rmse: 2116.413572437068
+mean_validation_r2: 0.3849158347299249
+validation_years: 6
