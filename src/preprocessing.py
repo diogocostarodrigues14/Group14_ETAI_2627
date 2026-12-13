@@ -1,15 +1,3 @@
-"""
-Preprocessing -- deliberately minimal for week 2.
-
-This is intentionally the weakest part of the pipeline:
-    - missing values are simply dropped (no imputation strategy)
-    - categorical columns are one-hot encoded with no thought given to unseen categories or cardinality
-    - a single train/test split is used (no cross-validation)
-
-You will replace this with something better in the coming weeks.
-
-One thing that is NOT naive, on purpose: `sensitive_attr` (race) is kept out of the model's input features entirely. It's split alongside the data so it's still available afterwards -- not to train on, but to check whether the model treats different groups differently. See src/evaluate.py:fairness_report.
-"""
 
 from logging import config
 
@@ -56,14 +44,6 @@ def make_absolute(df: pd.DataFrame, columns: list):
 
 
 def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
-    """
-    Applies a dict of {column: {"min": ..., "max": ...}} domain rules (either bound is
-    optional) and converts violations to NaN **in place** on `df`. An "impossible but
-    not missing" value (an age of -3, a COMPAS decile score of 15) counts as missing
-    once this runs -- `.isna()` alone would never have caught it.
-
-    Returns a small report: how many violations were found per column.
-    """
     report_rows = []
     for column, bounds in rules.items():
         if column not in df.columns:
@@ -78,6 +58,12 @@ def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
 
 def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
+
+    # prior_mean_purchase_value: a média das compras não pode ser maior do que o total gasto.
+    # Vem primeiro: assim a comparação máximo < média, mais abaixo, só usa médias válidas.
+    if "prior_mean_purchase_value" in out.columns and "prior_total_spend" in out.columns:
+        bad_mean = out["prior_mean_purchase_value"] > out["prior_total_spend"] + 0.01
+        out.loc[bad_mean, "prior_mean_purchase_value"] = np.nan
 
     # prior_max_purchase_value
     if "prior_max_purchase_value" in out.columns:
@@ -97,13 +83,6 @@ def flag_coherence_violations(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def apply_log_transform(df: pd.DataFrame, columns: list) -> pd.DataFrame:
-    out = df.copy()
-    for col in columns:
-        if col in out.columns:
-            out[col] = np.log1p(out[col])
-    return out
-
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
     Applies this week's diagnosis: category cleanup, domain-rule/placeholder -> NaN
@@ -119,6 +98,9 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     out = make_absolute(out, diagnostics_config.get("abs_columns", []))
 
     flag_invalid_values(out, diagnostics_config.get("validity_rules", {}))
+
+    # Valores impossíveis entre colunas (ex.: spend_365d > gasto de toda a vida) passam a NaN.
+    out = flag_coherence_violations(out)
 
     columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
     out = out.drop(columns=columns_to_drop)
@@ -449,16 +431,7 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
 
 
 def split_dev_test(X, y, extras, test_size: float, random_state: int):
-    """
-    Sets the final test set aside (week 4 -- replaces week 2/3's `split_train_test`).
-
-    Stratified split of X, y and the extras frame (race/score_text, kept for the fairness
-    report) together, so all three stay row-aligned. Returns a *development* set and a
-    *locked test set*:
-      - development set: everything we're allowed to learn from and compare models on.
-        Cross-validation (src/evaluate.py) splits it again into train/validation folds.
-      - locked test set: never used to fit, tune, compare or choose anything. Its size and seed live in config.yaml's `test_set` section and are never changed after today.
-    """
+    
     X_dev, X_test, y_dev, y_test, extras_dev, extras_test = train_test_split(
         X, y, extras, test_size=test_size, random_state=random_state, stratify=y
     )

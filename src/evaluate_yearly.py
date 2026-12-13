@@ -2,7 +2,14 @@
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import f1_score, fbeta_score, get_scorer, make_scorer
+from sklearn.metrics import (
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    fbeta_score,
+    get_scorer,
+    make_scorer,
+)
 from sklearn.model_selection import cross_validate
 
 
@@ -160,3 +167,16 @@ def select_threshold_by_oof_f1(threshold_scores):
         ["oof_f1", "threshold"],
         ascending=[False, True],
     ).iloc[0]
+
+
+def oof_classification_report(y_true, oof_proba, threshold: float = 0.5) -> str:
+    """Confusion matrix and classification report of the out-of-fold predictions."""
+    y_true = np.asarray(y_true)
+    oof_proba = np.asarray(oof_proba, dtype=float)
+    valid_oof = np.isfinite(oof_proba)
+    y_true = y_true[valid_oof]
+    y_pred = (oof_proba[valid_oof] >= threshold).astype(int)
+    cm = pd.DataFrame(confusion_matrix(y_true, y_pred, labels=[0, 1]), index=["true 0", "true 1"],
+                      columns=["predicted 0", "predicted 1"])
+    return (f"Out-of-fold predictions, development set (threshold {threshold}, n={len(y_true)}):\n\n"
+            f"{cm.to_string()}\n\n{classification_report(y_true, y_pred, zero_division=0)}")

@@ -10,10 +10,10 @@ import pandas as pd
 import yaml
 
 from src.data import load_data
-from src.evaluate import oof_classification_report
 from src.evaluate_yearly import (
     build_scorers,
     cross_validate_pipeline,
+    oof_classification_report,
     select_threshold_by_oof_f1,
     threshold_scores_by_year,
     yearly_score_summary,
@@ -292,9 +292,15 @@ def main():
         )
     )
     best_threshold = select_threshold_by_oof_f1(threshold_scores)
+    threshold_source = "selected by pooled OOF F1"
+    if not tuning_enabled:
+        # Sem tuning: usa o threshold escolhido na última corrida com tuning (CV aninhada).
+        rows = threshold_scores["threshold"].sub(tuning_config["threshold"]).abs()
+        best_threshold = threshold_scores.loc[rows.idxmin()]
+        threshold_source = "from config (chosen by the last tuning run)"
     decision_threshold = float(best_threshold["threshold"])
     print(
-        f"\nSelected threshold by pooled OOF F1: {decision_threshold:.3f} "
+        f"\nThreshold {threshold_source}: {decision_threshold:.3f} "
         f"(pooled F1={best_threshold['oof_f1']:.3f}; "
         f"mean complete-year F1={best_threshold['mean_complete_year_f1']:.3f})"
     )
@@ -431,7 +437,7 @@ def main():
         ),
         "Yearly validation scores:",
         final_scores.to_string(index=False, float_format=lambda value: f"{value:.3f}"),
-        f"Threshold selected by pooled OOF F1: {decision_threshold:.3f}",
+        f"Threshold {threshold_source}: {decision_threshold:.3f}",
         f"Mean complete-year F1 at selected threshold: "
         f"{best_threshold['mean_complete_year_f1']:.3f}",
         (

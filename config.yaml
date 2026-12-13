@@ -23,10 +23,13 @@ data:
 
 model:
   type: hist_gradient_boosting
-  params: {max_iter: 140,learning_rate: 0.025406298741227296,max_leaf_nodes: 5,min_samples_leaf: 26,l2_regularization: 5.659662282118162,max_bins: 128,early_stopping: false,random_state: 42}
-    
-
+  params:
+    # Modelo final: hiperparâmetros escolhidos pelo tuning (Optuna, 30 trials) na run 20261213_173630.
+    {max_iter: 129, learning_rate: 0.027094232438875925, max_leaf_nodes: 5, min_samples_leaf: 19, l2_regularization: 5.641958617626551, max_bins: 128, early_stopping: false, random_state: 42}
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
+  
+  
+  
   # (GradientBoostingClassifier and GaussianNB have no class_weight).
   # logistic_regression:    {max_iter: 2000, class_weight: balanced}
 
@@ -61,6 +64,18 @@ model:
   # hist_gradient_boosting: {random_state: 42, class_weight: balanced}
   # gradient_boosting:      {random_state: 42}
   # xgboost:                {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}       # Restrição adicional para a redução mínima de perda para fazer uma divisão  
+    #n_estimators: 217
+    #learning_rate: 0.0426
+    #max_depth: 2
+    #min_child_weight: 6.17
+    #subsample: 0.767
+    #colsample_bytree: 0.94
+    #reg_lambda: 1.0
+    #reg_alpha: 0.1
+    #gamma: 1.0
+    #random_state: 42
+    #n_jobs: -1
+  
   # hist_gradient_boosting:  {max_iter: 150,learning_rate: 0.03,max_leaf_nodes: 10,min_samples_leaf: 40,l2_regularization: 5.0,max_bins: 128,early_stopping: false,random_state: 42}
   # {max_iter: 140,learning_rate: 0.025406298741227296,max_leaf_nodes: 5,min_samples_leaf: 26,l2_regularization: 5.659662282118162,max_bins: 128,early_stopping: false,random_state: 42}
   # mlp: {hidden_layer_sizes: [32, 16], activation: "relu", solver: "adam", alpha: 0.1, learning_rate_init: 0.001, max_iter: 500, early_stopping: false, random_state: 42}
@@ -86,11 +101,12 @@ diagnostics:
     Total Desc_ Linha: {min: 0}
     Custo: {min: 0}
     prior_total_spend: {min: 0}
-    prior_mean_purchase_value: {min: 0}
+    # 1 000 000 000 é um código de erro (o maior valor real é ~520 000): passa a NaN e é imputado.
+    prior_mean_purchase_value: {min: 0, max: 100000000}
     prior_min_purchase_value: {min: 0}
     prior_max_purchase_value: {min: 0}
     spend_90d: {min: 0}
-    spend_365d: {min: 0}
+    spend_365d: {min: 0, max: 100000000}   # o mesmo código de erro 1e9
     N_ Detalhes: {min: 0}
     invoice_count_current_purchase: {min: 0}
     days_since_previous_purchase: {min: 0}
@@ -263,7 +279,8 @@ cv:
   selection_metric: "f1"
 
 tuning:
- enabled: true
+ enabled: false   # true = volta a correr o tuning (dá os params acima; demora mais)
+ threshold: 0.45  # escolhido pelo tuning (run 20261213_173630); só é usado com enabled: false
  n_trials: 30
  n_splits: 5                                     # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
@@ -328,7 +345,7 @@ tuning:
 
 feature_selection:
   enabled: true
-  min_votes: 1     
+  min_votes: 2   # escolhido pelo tuning (run 20261213_173630)
   random_state: 42
   search_space: # tuned together with the model when tuning is on
     select__min_votes: {type: int, low: 1, high: 3}
