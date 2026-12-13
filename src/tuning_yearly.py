@@ -20,6 +20,11 @@ def tune_pipeline(
     random_state: int,
     n_jobs: int = 1,
 ):
+    # Peso de cada fold = nº de linhas de validação. Um ano parcial (ex.: 2025 com
+    # 78 linhas, ou o último ano interno cortado pelo gap) pesa proporcionalmente
+    # menos do que um ano completo. Mesma ordem dos folds do cross_val_score.
+    fold_weights = np.array([len(val) for _, val in cv.split(X, y)], dtype=float)
+
     def objective(trial):
         params = {}
         for name, spec in search_space.items():
@@ -58,7 +63,7 @@ def tune_pipeline(
         )
         score_std = float(scores.std(ddof=1)) if len(scores) > 1 else None
         trial.set_user_attr("std", score_std)
-        return scores.mean()
+        return float(np.average(scores, weights=fold_weights))
 
     study = optuna.create_study(
         direction="maximize",
@@ -162,7 +167,7 @@ def tuning_report(
         f"trials, metric: {selection_metric})",
         f"Best hyperparameters: {study.best_params}",
         f"Best mean CV score:   {study.best_value:.3f}  "
-        "(the maximum over all trials -- optimistic; may include a partial-year fold)",
+        "(the maximum over all trials -- optimistic; folds weighted by validation rows)",
         "",
         f"Top {top} trials:",
         trials.sort_values(
