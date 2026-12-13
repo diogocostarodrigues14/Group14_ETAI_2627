@@ -602,3 +602,77 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         if pd.isna(customer):
             return "__missing_customer__"
         return customer
+
+class CustomerRepurchaseRate(BaseEstimator, TransformerMixin):
+    """
+    Taxa histórica de recompra do cliente, só com o passado já conhecido.
+
+    Para uma compra do cliente c no dia s:
+        taxa = média do target das compras de c no treino com data t < s - lag_days
+    (o target de uma compra em t só se conhece em t + 90 dias; por isso só entram
+    compras cujo resultado já era observável no dia s). Sem compras assim -> NaN.
+
+    - fit(X, y): guarda, por cliente, as datas e os targets das compras de TREINO.
+    - transform(X): usa apenas esse histórico guardado. Na validação/test o histórico
+      fica "congelado" no treino (nunca usa targets da validação/test).
+    - A própria linha nunca entra (t = s não é < s - lag_days) e compras futuras também não.
+    """
+
+    def __init__(
+        self,
+        customer_column="customer_id",
+        date_column="purchase_date",
+        lag_days=90,
+        output_column="customer_repurchase_rate_90d",
+    ):
+        self.customer_column = customer_column
+        self.date_column = date_column
+        self.lag_days = lag_days
+        self.output_column = output_column
+
+    def fit(self, X, y=None):
+        if y is None:
+            raise ValueError("CustomerRepurchaseRate requires y.")
+        self._check_columns(X)
+        history = pd.DataFrame({
+            "customer": X[self.customer_column].to_numpy(),
+            "date": pd.to_datetime(X[self.date_column], errors="coerce").to_numpy(),
+            "target": np.asarray(y, dtype=float),
+        }).dropna()
+        self.history_ = {}
+        for customer, group in history.groupby("customer", sort=False):
+            group = group.sort_values("date", kind="stable")
+            self.history_[customer] = (
+                group["date"].to_numpy(dtype="datetime64[ns]"),
+                np.cumsum(group["target"].to_numpy()),
+            )
+        return self
+
+    def transform(self, X):
+        if not hasattr(self, "history_"):
+            raise RuntimeError("CustomerRepurchaseRate must be fitted before transform.")
+        self._check_columns(X)
+        customers = X[self.customer_column].to_numpy()
+        cutoffs = (
+            pd.to_datetime(X[self.date_column], errors="coerce")
+            - pd.Timedelta(days=self.lag_days)
+        ).to_numpy(dtype="datetime64[ns]")
+        rates = np.full(len(X), np.nan)
+        for i, (customer, cutoff) in enumerate(zip(customers, cutoffs)):
+            past = self.history_.get(customer)
+            if past is None or np.isnat(cutoff):
+                continue
+            dates, target_cumsum = past
+            n_known = np.searchsorted(dates, cutoff, side="left")  # datas < cutoff
+            if n_known > 0:
+                rates[i] = target_cumsum[n_known - 1] / n_known
+        X_out = X.copy()
+        X_out[self.output_column] = rates
+        return X_out
+
+    def _check_columns(self, X):
+        if not isinstance(X, pd.DataFrame):
+            raise TypeError("CustomerRepurchaseRate requires a pandas DataFrame.")
+        missing = [c for c in (self.customer_column, self.date_column) if c not in X.columns]
+        if missing:
+            raise KeyError(f"CustomerRepurchaseRate columns not found: {missing}")

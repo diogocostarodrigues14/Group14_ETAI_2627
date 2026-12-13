@@ -142,6 +142,7 @@ preprocessing:
     - two_purchase_flag
     - purchase_month
     - is_month_boundary
+    - customer_repurchase_rate_90d
   categorical_features: 
     - payment_type
     - salesperson
@@ -204,6 +205,11 @@ preprocessing:
     salesperson: "Desconhecido"
     transport_method: "Desconhecido"
     warehouse: "Desconhecido"
+
+    # --- GRUPO 5: TAXA DE RECOMPRA DO CLIENTE (criada no pipeline, ver customer_repurchase_rate) ---
+    # Fica em falta quando o cliente não tem compras antigas com resultado já conhecido (> 90 dias).
+    # -1 = "sem histórico", diferente de 0 = "tem histórico e nunca voltou em 90 dias".
+    customer_repurchase_rate_90d: -1
   conditional_imputation:
     new_customer_flag_column: new_customer_flag
     # Apply only to originally missing values for new customers.
@@ -224,6 +230,12 @@ preprocessing:
       - prior_max_purchase_value
       - prior_total_spend
   add_engineered_features: True
+  # Taxa histórica de recompra do cliente: % das compras anteriores (com mais de
+  # lag_days de antiguidade, resultado já conhecido) em que o cliente voltou.
+  # Calculada dentro do pipeline (1.º passo) só com o target do treino.
+  # Imputação (-1 = sem histórico): ver GRUPO 5 em imputation_strategies.
+  customer_repurchase_rate:
+    lag_days: 90
   # Aplicado DEPOIS da imputação, dentro do pipeline — só colunas >= 0
   log_transform_columns:
     - Total a Pagar

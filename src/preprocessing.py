@@ -27,6 +27,7 @@ from category_encoders import CountEncoder
 from sklearn.model_selection import train_test_split
 # Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
 from src.custom_transformers import (
+    CustomerRepurchaseRate,
     ImputadorTemporalAvancado,
     LogTransformer,
     PercentileCapper,
@@ -337,6 +338,10 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     
     # Ler as nossas novas estratégias
     estrategias_imputacao = preprocessing_config.get("imputation_strategies", {})
+
+    # Taxa histórica de recompra do cliente (criada no 1.º passo do pipeline).
+    repurchase_config = preprocessing_config.get("customer_repurchase_rate", {})
+    repurchase_column = "customer_repurchase_rate_90d"
     conditional_imputation = preprocessing_config.get("conditional_imputation", {})
     percentile_cap = preprocessing_config.get("percentile_cap", {})
     cap_columns = percentile_cap.get("columns", [])
@@ -389,7 +394,15 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     col_transformer = ColumnTransformer(transformers, remainder='drop')
 
     # 4. A Pipeline Mestra (A Magia acontece aqui)
-    preprocessing_steps = []
+    # Primeiro passo: taxa de recompra (precisa do customer_id, da data e do target).
+    preprocessing_steps = [(
+        "taxa_recompra",
+        CustomerRepurchaseRate(
+            customer_column=coluna_cliente,
+            lag_days=repurchase_config.get("lag_days", 90),
+            output_column=repurchase_column,
+        ),
+    )]
     if cap_columns:
         preprocessing_steps.append((
             "percentile_cap",
