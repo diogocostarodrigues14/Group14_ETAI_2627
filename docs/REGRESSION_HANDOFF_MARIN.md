@@ -1,5 +1,7 @@
 # ETAI — integração da regressão com a pipeline do grupo
 
+> **Nota histórica.** O [guia de regressão atual](REGRESSION_GUIDE.md) documenta as transformações partilhadas, a seleção de variáveis e os resultados mais recentes.
+
 Este ficheiro resume o trabalho da regressão para partilhar com a Marin e integrar no repositório comum. A classificação e a aplicação de classificação não foram redesenhadas nesta alteração; continuam sob responsabilidade do Diogo e da Matilde.
 
 ## O que estava desalinhado

@@ -7,9 +7,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import yaml
 
-from src.regression import prepare_training_data
+from src.regression import load_regression_config, prepare_training_data
 
 
 def explain_saved_regression_model(
@@ -19,25 +18,22 @@ def explain_saved_regression_model(
     max_rows: int = 150,
     random_state: int = 42,
 ):
-    with Path(config_path).open(encoding="utf-8") as file:
-        config = yaml.safe_load(file)
-    root = Path(config_path).parent
+    config = load_regression_config(config_path)
+    root = config["project_root"]
     model_path = model_path or (root / config["regression"]["model_path"])
-    output_dir = output_dir or (root / "results" / "explainability" / "regression")
+    artifact = joblib.load(model_path)
+    pipeline = artifact["pipeline"]
+    fitted_estimator = pipeline.named_steps["model"].estimator_
+    output_dir = output_dir or (root / config["regression"]["results_dir"] / "explanations" / artifact["selected_model"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
     raw = pd.read_csv(root / config["data"]["train_path"])
-    X, y, cleaned_frame = prepare_training_data(raw, config)
+    X, y, cleaned_frame = prepare_training_data(raw, config, [artifact["feature_set"]])
     eligible = y.notna()
+    if artifact.get("label_maturity_cutoff"):
+        eligible &= X[config["yearly_cv"]["date_column"]] < pd.Timestamp(artifact["label_maturity_cutoff"])
     X_eligible = X.loc[eligible].reset_index(drop=True)
-    y_eligible = y.loc[eligible].reset_index(drop=True)
     eligible_ids = cleaned_frame.loc[eligible.to_numpy(), "ID"].reset_index(drop=True)
-
-    artifact = joblib.load(model_path)
-    pipeline = artifact["pipeline"]
-    conditional_model = pipeline.named_steps["model"]
-    fitted_preprocessor = conditional_model.preprocessor_
-    fitted_estimator = conditional_model.estimator_
 
     if len(X_eligible) > max_rows:
         sample_positions = X_eligible.sample(n=max_rows, random_state=random_state).index.to_numpy()
@@ -45,8 +41,8 @@ def explain_saved_regression_model(
     else:
         sample_positions = np.arange(len(X_eligible))
         sample = X_eligible.copy()
-    transformed = np.asarray(fitted_preprocessor.transform(sample), dtype=float)
-    feature_names = np.asarray(conditional_model.feature_names_out_, dtype=str)
+    transformed = np.asarray(pipeline[:-1].transform(sample), dtype=float)
+    feature_names = np.asarray(artifact["selected_features"], dtype=str)
 
     import shap
 
@@ -75,7 +71,7 @@ def explain_saved_regression_model(
 
     local_position = 0
     local_values = values[local_position]
-    local_prediction = float(conditional_model.predict(sample.iloc[[local_position]])[0])
+    local_prediction = float(pipeline.predict(sample.iloc[[local_position]])[0])
     base_value = np.asarray(shap_values.base_values)
     if base_value.ndim == 0:
         local_base = float(base_value)
@@ -95,16 +91,16 @@ def explain_saved_regression_model(
     local_summary.to_csv(output_dir / "shap_local.csv", index=False)
 
     try:
-        import matplotlib.pyplot as plt
-        plt.figure(figsize=(9, 6))
+        from matplotlib.figure import Figure
+        figure = Figure(figsize=(9, 6))
+        axes = figure.subplots()
         plot_data = global_summary.head(12).sort_values("mean_absolute_shap_eur")
-        plt.barh(plot_data["feature"], plot_data["mean_absolute_shap_eur"])
-        plt.xlabel("Mean absolute SHAP value (€)")
-        plt.ylabel("Transformed model feature")
-        plt.title("Regression — global SHAP importance")
-        plt.tight_layout()
-        plt.savefig(output_dir / "shap_global.png", dpi=160)
-        plt.close()
+        axes.barh(plot_data["feature"], plot_data["mean_absolute_shap_eur"])
+        axes.set_xlabel("Mean absolute SHAP value (€)")
+        axes.set_ylabel("Transformed model feature")
+        axes.set_title("Regression — global SHAP importance")
+        figure.tight_layout()
+        figure.savefig(output_dir / "shap_global.png", dpi=160)
     except Exception as exc:
         print(f"SHAP plot was not created: {exc}")
 
@@ -138,6 +134,7 @@ def explain_saved_regression_model(
     metadata = {
         "selected_model": artifact.get("selected_model"),
         "feature_set": artifact.get("feature_set"),
+        "selected_feature_count": len(feature_names),
         "explained_returning_purchases": int(len(sample)),
         "local_purchase_id": int(eligible_ids.iloc[int(sample_positions[local_position])]),
         "local_predicted_spend_eur": local_prediction,

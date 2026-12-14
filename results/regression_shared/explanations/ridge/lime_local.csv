@@ -1,0 +1,13 @@
+feature_condition,lime_weight_eur
+Total Portes <= 0.00,-1077.792850291155
+-0.29 < prior_std_purchase_value <= 0.25,-480.5296932167177
+single_purchase_flag <= 0.00,-373.9833986245001
+new_customer_flag <= 0.00,-318.9804527837839
+purchase_month <= -0.50,-278.46374217301394
+0.18 < prior_mean_purchase_value <= 0.45,165.26911169660627
+-0.29 < prior_purchase_count <= 0.15,-146.15961381823936
+-0.38 < prior_max_purchase_value <= 0.13,-134.2542031047841
+0.17 < purchase_count_365d <= 0.83,-112.57112554935473
+0.23 < spend_365d <= 0.54,97.01893167384956
+0.14 < spend_90d <= 0.32,72.18738293702599
+-0.47 < Total a Pagar <= 0.04,-63.831987009314446

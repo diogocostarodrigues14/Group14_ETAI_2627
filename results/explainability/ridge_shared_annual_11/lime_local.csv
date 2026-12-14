@@ -1,0 +1,12 @@
+feature_condition,lime_weight_eur
+purchase_count_180d > 1.00,-1061.1535498347864
+spend_90d > 1.66,600.4825590560891
+spend_30d > 1.83,-548.2283560551415
+spend_180d > 1.10,393.83809333025096
+customer_tenure_days <= -0.39,279.03661013908624
+purchase_count_90d > 0.50,270.81458689372687
+0.34 < spend_365d <= 1.25,-158.42988161818093
+-0.21 < prior_purchase_count <= 0.25,-66.72093862666961
+-0.39 < days_since_previous_purchase <= -0.14,-48.991838844235005
+0.00 < purchase_count_30d <= 1.00,-27.188009050352644
+annual_spend_was_missing <= 0.00,16.75540921459856

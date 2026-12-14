@@ -19,12 +19,7 @@ from src.evaluate_yearly import (
     yearly_score_summary,
 )
 from src.model import build_pipeline
-from src.preprocessing import (
-    clean_dataset,
-    drop_duplicate_rows,
-    drop_empty_rows,
-    split_features_target,
-)
+from src.preprocessing import prepare_purchases
 from src.temporal_split import YearlyExpandingWindowSplit
 from src.tuning_yearly import nested_cross_validate, tune_pipeline, tuning_report
 from src.results import save_run, save_scores
@@ -47,11 +42,7 @@ def main():
     gap_days = config.get("yearly_cv", {}).get("gap_days", 90)
     initial_train_years = config.get("yearly_cv", {}).get("initial_train_years", 2)
 
-    df = load_data(train_path)
-    df_clean, n_empty = drop_empty_rows(df, min_missing_share=0.9)
-    df_clean = clean_dataset(df_clean, config["diagnostics"])
-    mnar_sources = config["preprocessing"].get("mnar_indicator_sources", [])
-    X_dev, y_dev = split_features_target(df_clean, config["data"], mnar_sources)
+    X_dev, y_dev, _, n_empty = prepare_purchases(load_data(train_path), config, training=True)
 
     if test_path:
         df_test = load_data(test_path)

@@ -1,104 +1,75 @@
-# Regression workstream — ETAI 2026/27
+# Conditional 90-day spending
 
-This document describes the regression component only. The classification pipeline and Streamlit dashboard remain under Diogo and Matilde's ownership. The regression module consumes the classification decisions by `ID`; it does not train or modify the classifier.
+The classifier predicts whether a customer returns. Regression estimates `spend_next_90d` for a returning customer. In the current run the classifier marked **719 of 986** test purchases positive. The three fitted spend models produce one prediction for each of those same 719 IDs.
 
-## Design
+## Results with the shared classifier settings
 
-The task estimates `spend_next_90d` conditional on a customer returning within 90 days.
+**Random Forest with default parameters had the lowest mean annual MAE at €1,360.33.** The tuned forest had a slightly higher mean R². Ridge remains the configured model for the no-argument command. Each model has its own output files.
 
-- The feature-preparation stage uses every eligible historical purchase in the training window. This allows historical feature statistics and imputations to use the available purchase history.
-- The regression estimator itself is fitted only on rows where `repeat_purchase_90d == 1` and `spend_next_90d` is observed and non-negative.
-- Non-returners and returners without an observed spend label remain available to the temporal feature-preparation stage, but never become regression target observations.
-- The common `YearlyExpandingWindowSplit` is reused. It validates one calendar year at a time and removes the 90 calendar days immediately before each validation year from training.
-- Validation metrics are computed only on labelled returners. The latest incomplete calendar year is excluded.
-- The same Optuna-based `tune_pipeline` utility used by the classification pipeline is used for regression hyperparameter tuning.
+| Model | MAE (€) | RMSE (€) | R² |
+|---|---:|---:|---:|
+| Training median | 1,704.70 | 3,000.14 | −0.1883 |
+| Ridge, selected inputs, default parameters | 1,520.72 | 2,417.49 | 0.2220 |
+| Ridge, selected inputs, tuned | 1,465.23 | 2,396.00 | 0.2337 |
+| Ridge, all 29 inputs, tuned | 1,437.89 | 2,325.77 | 0.2809 |
+| Ridge, fixed 11 inputs, tuned | 1,476.82 | 2,290.16 | 0.2654 |
+| Random Forest, selected inputs, default parameters | **1,360.33** | **2,201.36** | 0.3452 |
+| Random Forest, selected inputs, tuned | 1,366.51 | 2,207.64 | **0.3486** |
 
-### Shared and task-specific preprocessing
+Each row averages six complete validation years, **2019–2024**, giving equal weight to each year. Across those years, 2,271 purchases had eligible spending labels. In 2024 alone, the default forest scored €1,109.88 MAE and 0.5867 R². The partial 2025 period is excluded from the outer averages. These are conditional spend metrics on observed returners. They do not measure errors from incorrect return decisions.
 
-The regression pipeline reuses the group's `clean_dataset`, feature/target splitting, percentile capper, temporal imputer and new-customer conditional-imputation rules. Regression-specific safeguards mask invalid or incoherent spend history rather than taking absolute values. Same-day records are treated as simultaneous when expanding imputation statistics are computed, so an arbitrary row order cannot affect another purchase on the same date.
+The tuned Ridge with all 29 features beat the tuned Ridge with selection on MAE. This comparison does not establish whether the same holds for Random Forest. See the [Ridge runs](../results/regression_shared/yearly.csv), [fixed-input comparison](../results/regression_shared/ridge_11_vs_29/summary.csv) and [forest runs](../results/regression_shared/random_forest/yearly.csv).
 
-Classification-only transformations are intentionally not used for the continuous spend target: `CustomerRepurchaseRate` is a target-derived classification feature, and `TemporalTargetEncoder` is not suitable for this regression target. The selected regression feature set is configured independently in `config_regression.yaml`.
+## Shared preprocessing and validation
 
-The selected starting feature set, `without_current_basket`, excludes the four current-basket predictors and retains the historical spending, frequency and timing variables used in Marin's baseline. Other feature sets are retained in the YAML for controlled development experiments. The optional `clientes.csv` table was examined in Marin's notebook: `customer_type` is missing for all 1,143 customer records, while `customer_since_year` is available. Adding customer age at registration produced slightly worse MAE in the three reported development years and was strongly correlated (0.894) with the existing tenure feature, so it is not included in the current regression feature set.
+- Both entry points call [`prepare_purchases`](../src/preprocessing.py) with the data, diagnostics and preprocessing settings in [`config.yaml`](../config.yaml). They drop 65 mostly empty training rows, retain 6,469 purchases, sort by date, apply monetary and coherence checks, and create customer-history and missingness flags.
+- [`build_preprocessor2`](../src/preprocessing.py) learns the 99th-percentile caps and temporal imputations on each training fold. It includes the annual-spend rule based on the 180-day history and the conditional rules for new customers. It calculates ratios and calendar features after imputation, applies the configured logarithms and robustly scales numeric columns.
+- Regression takes the 29 shared numeric candidates, including `purchase_month` and `is_month_boundary`. The classifier also uses `customer_repurchase_rate_90d`, extra missingness indicators and categorical encodings. The historical return rate needs binary outcomes, so it is excluded from the spend pipeline. Neither outcome, random noise nor the purchase ID enters the regressor. The tests compare the transformed numeric values for both tasks.
+- Both tasks use expanding calendar windows with four initial training years for outer validation, two for inner tuning, and a 90-day gap. The shared Optuna objective weights inner folds by the number of validation observations. Ten trials per search jointly tune the regression parameters and voting threshold. The classifier uses its own configured model and threshold.
+- The preprocessor fits on all available training purchases. Selection and regression use only observed, finite, nonnegative future spend for actual returners. The final fit has 3,425 labels. Its latest purchase was 15 February 2025, before the 23 February cutoff for the first test purchase on 24 May 2025.
 
-## Files added for regression
+## Feature selection
 
-- `config_regression.yaml`: separate task configuration; does not change `config.yaml`.
-- `regression_main.py`: command-line entry point.
-- `src/regression.py`: data preparation, conditional regressor, temporal CV, tuning, training and batch prediction.
-- `src/regression_preprocessing.py`: regression adapter around shared preprocessing components.
-- `src/regression_explainability.py`: global/local SHAP and local LIME explanations.
-- `tests/test_regression.py`: regression-specific tests.
+[`SpendVoteSelector`](../src/regression.py) fits three regressors in each training fold. Random Forest and Gradient Boosting each vote when a feature's importance exceeds that model's average. Lasso votes for nonzero coefficients after standardisation. The selector keeps features meeting the vote threshold, with a fallback to the first feature tied for the most votes.
 
-## Run from the repository root
+| Final fit | Minimum votes | Selected inputs |
+|---|---:|---|
+| [Ridge](../results/regression_shared/feature_selection.csv) | 1 | 16 inputs, α = 213.6833 |
+| [Default Random Forest](../results/regression_shared/random_forest_default/feature_selection.csv) | 2 | `prior_total_spend`, `prior_std_purchase_value`, `prior_mean_gap_days`, `spend_90d`, `spend_365d`, `purchase_month` |
+| [Tuned Random Forest](../results/regression_shared/random_forest/feature_selection.csv) | 3 | `spend_90d`, `spend_365d` |
 
-Use Python 3.12 and create a virtual environment:
+The spending windows describe earlier purchases. The prediction concerns the next 90 days. The final feature lists can differ from those in individual validation folds. The tuned forest uses 131 trees, a feature fraction of 0.578 and a minimum leaf size of five. Set `feature_selection.enabled` to `false` in [`config_regression.yaml`](../config_regression.yaml) to keep all candidates.
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
+## Reproduce the runs
 
-On macOS:
-
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Run the regression chronological model comparison (four algorithms on the common `without_current_basket` feature set, plus a three-way feature-set comparison for Ridge, expanding yearly windows, 90-day gap, 10 Optuna trials per inner search). This includes a feature-selection comparison between all predictors, no current-basket predictors and the isolated shared annual-spend-imputation feature set:
+Use Python 3.12 from the repository root. The saved artifacts were fitted with Python 3.12.14, scikit-learn 1.9.1, joblib 1.6.0 and Optuna 5.1.0. Use the project environment for training. SHAP, LIME and pytest are needed for explanations and tests.
 
 ```bash
-python regression_main.py evaluate --config config_regression.yaml
+python predict.py data/raw/test.csv results/regression_shared/classification.csv
+python regression_main.py
+python regression_main.py --model-name random_forest
+python regression_main.py --model-name random_forest --no-tuning
+python compare_regression_features.py
+python -m pytest -q
 ```
 
-The evaluation writes per-fold scores and the model-selection summary under `results/`. Model selection is based on the outer chronological validation results, not the previously inspected 2024–2025 internal holdout.
+The first command refreshes decisions from the saved classifier using its 0.45 threshold. A full-data refit with the current settings produced the same decisions for all 986 IDs. Use `--classification` to provide another decision file. The prediction code requires a unique binary decision for every input ID and preserves input order.
 
-Train the selected regression model. The selection YAML produced by `evaluate` is used when available; otherwise the regression config's defaults are used:
+| Fit | Model under `models/` | Results under `results/regression_shared/` |
+|---|---|---|
+| Tuned Ridge | `regression_shared.joblib` | [Predictions](../results/regression_shared/predictions.csv) |
+| Tuned forest | `regression_shared_random_forest.joblib` | [Predictions](../results/regression_shared/random_forest/predictions.csv) |
+| Default forest | `regression_shared_random_forest_default.joblib` | [Predictions](../results/regression_shared/random_forest_default/predictions.csv) |
+
+For a single stage, use `evaluate`, `train` or `predict` after the script name. To score the lowest-MAE model and regenerate its explanations, run the following commands.
 
 ```bash
-python regression_main.py train --config config_regression.yaml --trials 10
+python regression_main.py predict --model models/regression_shared_random_forest_default.joblib --input data/raw/test.csv --classification results/regression_shared/classification.csv --output results/regression_shared/random_forest_default/predictions.csv
+python -m src.regression_explainability --model models/regression_shared_random_forest_default.joblib --output-dir results/regression_shared/explanations/random_forest_default --max-rows 150
 ```
 
-Generate spending predictions for the classifier's positive rows. The classification file must contain one decision for every input `ID`:
+The [SHAP and LIME reports](../results/regression_shared/explanations/) use 150 sampled eligible purchases. Global SHAP ranks features by average absolute contribution to model estimates in euros. Local SHAP and LIME explain the same example purchase. These reports describe fitted models, separate from the held-out validation scores.
 
-```bash
-python regression_main.py predict --config config_regression.yaml --input data/raw/test.csv --classification results/submission.csv --output results/regression_predictions.csv
-```
+## Earlier experiments
 
-The regression output contains only classifier-positive rows and has columns `ID`, `repeat_purchase_90d`, and `spend_next_90d`. It is aligned by `ID`, not by incidental row positions. The script validates that the classification file has exactly the same unique IDs as the prediction input.
-
-Generate explanations for the fitted regression model:
-
-```bash
-python -m src.regression_explainability --config config_regression.yaml --max-rows 150
-```
-
-Run regression tests:
-
-```bash
-python -m pytest -q tests/test_regression.py
-```
-
-## Current development evidence and limitations
-
-The initial integration smoke evaluation used one Optuna trial per model/fold to verify the pipeline, not to make a final model choice. The configured evaluation compares all four algorithms on the common `without_current_basket` feature set, then separately compares the three feature sets for Ridge. A subsequent five-trial Ridge run was interrupted by the execution time limit in this working environment before all six folds finished; no partial five-trial result is reported as complete. Across the six complete validation years 2019–2024 and the `without_current_basket` feature set, the preliminary mean yearly MAE was:
-
-| Model | Preliminary mean yearly MAE (€) |
-|---|---:|
-| Ridge | 1,347.25 |
-| Random Forest | 1,372.99 |
-| Gradient Boosting | 1,429.01 |
-| Decision Tree | 1,486.75 |
-
-These are one-trial smoke results, not final tuned results. They were generated before the later `AnnualSpendCoherenceClipper` correction and are retained only as historical integration evidence under `results/preliminary_preclip/`. The model-family screening table is `results/preliminary_preclip/regression_preliminary_comparison_one_trial.csv`; the Ridge feature-set screening is `results/preliminary_preclip/regression_preliminary_feature_sets_one_trial.csv`. The fold-level files carry `optuna_trials=1` so they cannot be mistaken for the final search. The initial 2023 quick check on 300 labelled returners (also before the clipper correction) gave Ridge MAE €1,244.45, RMSE €2,311.99 and R² 0.518 for the same feature set. These preliminary scores must not be used to select the final model after the preprocessing correction. Different windows should not be compared as if they were the same evaluation.
-
-Marin's historical 2023 and 2024–2025 results are preserved in the original regression reports and notebooks. The 2024–2025 holdout was later compared across alternative imputations in the notebooks, so it is not an untouched holdout and must not be used for further model selection. Use the complete-year chronological development validation for decisions.
-
-The current environment used to run the initial checks was Python 3.13, not the repository's recommended Python 3.12. SHAP was exercised successfully using a smoke-test artifact. LIME was not installed in that environment, so LIME output has not yet been verified there; the dependency and implementation are included.
-
-The model in `models/regression_model.joblib` must be created by the `train` command after the final model-selection run. Any artifact explicitly named `*_smoke_test.joblib` is retained only as development evidence and must not be submitted as the final model.
+The [earlier integration report](REGRESSION_RESULTS.md) and [2017–2024 development results](../results/regression_marin_2017_2024/) used other preprocessing rules or validation windows. The historical notebooks `05_regression_data_experiments.ipynb` and `06_classification_and_regression.ipynb` refer to earlier APIs. Use the commands above to reproduce the current pipeline.

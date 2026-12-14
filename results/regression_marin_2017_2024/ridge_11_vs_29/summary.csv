@@ -1,0 +1,3 @@
+feature_set,model,mean_mae,std_mae,mean_rmse,mean_r2,validation_returners,validation_years,optuna_trials
+shared_annual_imputation,ridge,1417.3719991555195,162.83762898800373,2167.4119352472912,0.2463228410206862,3045,8,10
+group_numeric_29,ridge,1457.7105204957313,160.41463688932222,2267.8835926392812,0.18491686894766662,3045,8,10
