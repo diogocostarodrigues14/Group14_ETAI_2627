@@ -201,7 +201,7 @@ class SameDayTemporalImputer(ImputadorTemporalAvancado):
 
             output[column] = result.to_numpy()
 
-        return self._apply_new_customer_conditional_imputation(X, output)
+        return self._apply_conditional_imputation(X, output)
 
 
 def build_regression_preprocessor(preprocessing_config: dict, feature_set: str):
