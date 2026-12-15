@@ -1,9 +1,0 @@
-{
-  "eligible_regression_rows": 3425,
-  "final_holdout_rows_not_evaluated": 428,
-  "selected_feature_set_by_2017_22_expanding_tuning": "Without current basket",
-  "selected_alpha_by_2017_22_expanding_tuning": 100.0,
-  "selected_model_by_2017_22_expanding_comparison": "Ridge",
-  "group_imputation_only_alpha_by_2017_22_expanding_tuning": 100.0,
-  "warning": "2024-2025 final holdout was not evaluated or used for selection. Group target encoding was intentionally excluded from regression; categorical one-hot was tested separately."
-}

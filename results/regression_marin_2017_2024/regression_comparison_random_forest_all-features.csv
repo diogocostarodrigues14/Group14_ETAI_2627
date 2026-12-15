@@ -1,2 +1,0 @@
-feature_set,model,mean_mae,std_mae,mean_rmse,mean_r2,validation_returners,validation_years,optuna_trials
-group_numeric_29,random_forest,1323.5906399353112,168.46129536465835,2109.817626987477,0.29852124082252046,3045,8,10

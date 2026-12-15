@@ -1,9 +1,0 @@
-,value
-selected_model,ridge
-feature_set,group_numeric_29
-selected_feature_count,16
-explained_returning_purchases,150
-local_purchase_id,10006632
-local_predicted_spend_eur,986.7561694228427
-local_shap_base_value_eur,1821.612062075189
-lime_status,created

@@ -1,7 +1,0 @@
-feature_condition,lime_weight_eur
-0.23 < spend_365d <= 0.54,-461.97363808016814
-purchase_month <= -0.50,-303.543459611028
--0.36 < prior_total_spend <= 0.15,-146.27730561677748
--0.05 < prior_mean_gap_days <= 0.41,-121.25285579843823
-0.14 < spend_90d <= 0.32,-76.96531086455637
--0.29 < prior_std_purchase_value <= 0.25,-72.2565291161938

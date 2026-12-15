@@ -1,3 +1,0 @@
-feature_condition,lime_weight_eur
-0.14 < spend_90d <= 0.32,-185.6229178604954
-0.23 < spend_365d <= 0.54,-116.79794381264011

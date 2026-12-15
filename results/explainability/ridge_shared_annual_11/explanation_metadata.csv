@@ -1,8 +1,0 @@
-,value
-selected_model,ridge
-feature_set,shared_annual_imputation
-explained_returning_purchases,150
-local_purchase_id,10003981
-local_predicted_spend_eur,2147.300066281973
-local_shap_base_value_eur,2012.560339110745
-lime_status,created
