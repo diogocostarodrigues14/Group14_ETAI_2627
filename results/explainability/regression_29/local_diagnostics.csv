@@ -1,0 +1,11 @@
+,value
+purchase_id,10003981.0
+ridge_prediction_eur,1828.418133682653
+shap_baseline_eur,1982.7455182155043
+shap_total_change_eur,-154.32738453285137
+lime_local_surrogate_prediction_eur,2263.2276589732555
+lime_local_surrogate_r2,0.12840214023804564
+lime_features,12.0
+explained_rows,150.0
+shap_background_rows,50.0
+sample_seed,42.0

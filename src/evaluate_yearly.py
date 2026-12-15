@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+from sklearn.base import is_regressor
 from sklearn.metrics import (
     classification_report,
     confusion_matrix,
@@ -25,6 +26,13 @@ def build_scorers(metrics: list) -> dict:
         else:
             scorers[name] = get_scorer(name)
     return scorers
+
+
+def out_of_fold_predictions(pipeline, X):
+    """Both tasks validate the same calendar windows but predict different quantities."""
+    if is_regressor(pipeline):
+        return pipeline.predict(X)
+    return pipeline.predict_proba(X)[:, 1]
 
 
 def cross_validate_pipeline(
@@ -56,13 +64,13 @@ def cross_validate_pipeline(
     for name in scorers:
         fold_scores[name] = scores[f"test_{name}"]
 
-    oof_proba = np.full(len(X), np.nan)
+    oof_predictions = np.full(len(X), np.nan)
     for model, val_indices in zip(
         scores["estimator"],
         scores["indices"]["test"],
     ):
-        oof_proba[val_indices] = model.predict_proba(X.iloc[val_indices])[:, 1]
-    return fold_scores, oof_proba
+        oof_predictions[val_indices] = out_of_fold_predictions(model, X.iloc[val_indices])
+    return fold_scores, oof_predictions
 
 
 def yearly_score_summary(fold_scores, metric, partial_year=None):

@@ -5,7 +5,7 @@ import joblib
 import pandas as pd
 import yaml
 
-from src.preprocessing import clean_dataset, split_features_target
+from src.preprocessing import prepare_purchases
 
 
 def predict(
@@ -15,10 +15,7 @@ def predict(
     threshold: float = 0.5,
 ) -> pd.DataFrame:
     """Preprocess raw rows and return their IDs, probabilities, and predictions."""
-    clean = clean_dataset(df, config["diagnostics"])
-    preprocessing = config.get("preprocessing", {})
-    mnar_sources = preprocessing.get("mnar_indicator_sources", [])
-    X, _ = split_features_target(clean, config["data"], mnar_sources)
+    X, _, clean, _ = prepare_purchases(df, config, training=False)
     probabilities = pipeline.predict_proba(X)[:, 1]
 
     id_column = config["diagnostics"].get(

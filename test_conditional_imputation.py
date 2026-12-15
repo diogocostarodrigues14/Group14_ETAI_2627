@@ -36,7 +36,7 @@ class ConditionalImputationTests(unittest.TestCase):
             transformed.loc[2, columns].tolist(),
             [100.0, 80.0, 120.0],
         )
-        self.assertTrue(np.isnan(frame.loc[1, columns]).all())
+        self.assertTrue(frame.loc[1, columns].isna().all())
 
     def test_transform_applies_same_conditional_rule_to_inference_rows(self):
         columns = ["prior_mean_purchase_value"]

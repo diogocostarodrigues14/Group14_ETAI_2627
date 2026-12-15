@@ -1,0 +1,30 @@
+feature,votes,selected
+Total a Pagar,1,False
+Total Portes,1,False
+Total Desc_ Global,0,False
+Total Desc_ Linha,1,False
+Custo,0,False
+N_ Detalhes,0,False
+invoice_count_current_purchase,0,False
+days_since_previous_purchase,0,False
+customer_tenure_days,0,False
+prior_purchase_count,1,False
+prior_total_spend,2,False
+prior_mean_purchase_value,1,False
+prior_std_purchase_value,2,False
+prior_min_purchase_value,0,False
+prior_max_purchase_value,1,False
+prior_mean_gap_days,2,False
+prior_std_gap_days,1,False
+recency_to_mean_gap_ratio,0,False
+purchase_rate_recent_vs_older_log_diff,0,False
+spend_recent_share_90d,0,False
+purchase_count_90d,0,False
+purchase_count_365d,1,False
+spend_90d,3,True
+spend_365d,3,True
+new_customer_flag,1,False
+single_purchase_flag,1,False
+two_purchase_flag,0,False
+purchase_month,2,False
+is_month_boundary,0,False

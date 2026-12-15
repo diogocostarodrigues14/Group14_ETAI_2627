@@ -1,4 +1,8 @@
-"""Regression-specific adapters around the group's shared preprocessing."""
+"""Use the shared numeric pipeline and retain standalone experiment utilities.
+
+RegressionInputCleaner, AnnualSpendCoherenceClipper and SameDayTemporalImputer
+belong to earlier experiments. Current training uses build_preprocessor2.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,26 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from src.custom_transformers import ImputadorTemporalAvancado
+from src.preprocessing import build_preprocessor2
+
+
+def build_regression_preprocessor(preprocessing_config: dict, feature_set: str):
+    """Apply the classifier's exact numeric pipeline to the chosen spend candidates."""
+    spec = preprocessing_config["feature_sets"][feature_set]
+    numeric = [*spec["numeric"], *spec.get("indicators", [])]
+    # The shared split still creates all history flags and missing indicators.
+    # Limit the output columns so no categorical encoder sees masked spend labels.
+    prep = build_preprocessor2({
+        **preprocessing_config,
+        "numeric_features": numeric,
+        "mnar_indicator_sources": [],
+        "categorical_features": [],
+        "categorical_encoders": {},
+    })
+    prep.set_params(transformacoes__verbose_feature_names_out=False)
+    if "annual_spend_was_missing" in numeric:
+        prep.steps.insert(0, ("annual_missing_indicator", AnnualSpendMissingIndicator()))
+    return prep
 
 
 class RegressionInputCleaner(BaseEstimator, TransformerMixin):
@@ -202,74 +226,3 @@ class SameDayTemporalImputer(ImputadorTemporalAvancado):
             output[column] = result.to_numpy()
 
         return self._apply_conditional_imputation(X, output)
-
-
-def build_regression_preprocessor(preprocessing_config: dict, feature_set: str):
-    """Build the regression adapter around the group's shared preprocessing.
-
-    Group components retained here are its temporal imputer, new-customer
-    conditional rules, percentile capper and robust scaling. Classification-only
-    target encoders and customer repurchase-rate features are intentionally not
-    transferred to a continuous spend target.
-    """
-    from sklearn.compose import ColumnTransformer
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import OneHotEncoder, RobustScaler
-
-    from src.custom_transformers import PercentileCapper
-
-    feature_sets = preprocessing_config["feature_sets"]
-    if feature_set not in feature_sets:
-        raise ValueError(f"Unknown regression feature set: {feature_set}")
-
-    feature_spec = feature_sets[feature_set]
-    numeric_features = list(feature_spec["numeric"])
-    categorical_features = list(feature_spec.get("categorical", []))
-    indicators = list(feature_spec.get("indicators", []))
-
-    cap_config = preprocessing_config.get("percentile_cap", {})
-    cap_columns = list(cap_config.get("columns", []))
-    imputation = dict(preprocessing_config.get("imputation_strategies", {}))
-    conditional = preprocessing_config.get("conditional_imputation", {})
-
-    transforms = [
-        ("regression_input_cleaner", RegressionInputCleaner()),
-        ("annual_missing_indicator", AnnualSpendMissingIndicator()),
-    ]
-    if cap_columns:
-        transforms.append((
-            "percentile_cap",
-            PercentileCapper(
-                columns=cap_columns,
-                quantile=float(cap_config.get("quantile", 0.99)),
-            ),
-        ))
-
-    transforms.append((
-        "temporal_imputation",
-        SameDayTemporalImputer(
-            dicionario_estrategias=imputation,
-            coluna_cliente=preprocessing_config.get("customer_column", "customer_id"),
-            coluna_data=preprocessing_config.get("date_column", "purchase_date"),
-            new_customer_flag_column=conditional.get("new_customer_flag_column"),
-            zero_columns_when_new_customer=conditional.get("zero_when_new_customer", []),
-            values_when_new_customer=conditional.get("values_when_new_customer", {}),
-        ),
-    ))
-    transforms.append(("annual_spend_coherence", AnnualSpendCoherenceClipper()))
-
-    columns = [
-        ("numeric", RobustScaler(), numeric_features),
-        ("indicators", "passthrough", indicators),
-    ]
-    if categorical_features:
-        columns.append((
-            "categorical_onehot",
-            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
-            categorical_features,
-        ))
-    transforms.append((
-        "columns",
-        ColumnTransformer(columns, remainder="drop", verbose_feature_names_out=False),
-    ))
-    return Pipeline(transforms)

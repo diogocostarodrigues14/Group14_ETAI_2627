@@ -1,0 +1,9 @@
+,value
+selected_model,random_forest
+feature_set,group_numeric_29
+selected_feature_count,2
+explained_returning_purchases,150
+local_purchase_id,10006632
+local_predicted_spend_eur,886.6860087199259
+local_shap_base_value_eur,1935.9418154334787
+lime_status,created

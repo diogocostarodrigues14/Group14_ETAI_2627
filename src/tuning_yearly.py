@@ -6,7 +6,7 @@ import pandas as pd
 from sklearn.base import clone
 from sklearn.model_selection import cross_val_score
 
-from src.evaluate_yearly import yearly_score_summary
+from src.evaluate_yearly import out_of_fold_predictions, yearly_score_summary
 
 
 def tune_pipeline(
@@ -88,7 +88,7 @@ def nested_cross_validate(
     n_jobs: int = 1,
 ):
     rows = []
-    oof_proba = np.full(len(X), np.nan)
+    oof_predictions = np.full(len(X), np.nan)
     for fold, (train_indices, val_indices) in enumerate(
         outer_cv.split(X, y),
         start=1,
@@ -117,7 +117,7 @@ def nested_cross_validate(
             name: scorer(best_pipeline, X_val, y_val)
             for name, scorer in scorers.items()
         }
-        oof_proba[val_indices] = best_pipeline.predict_proba(X_val)[:, 1]
+        oof_predictions[val_indices] = out_of_fold_predictions(best_pipeline, X_val)
         rows.append({
             "fold": fold,
             "train": train_score,
@@ -127,7 +127,7 @@ def nested_cross_validate(
             "inner_best": study.best_value,
             **study.best_params,
         })
-    return pd.DataFrame(rows), oof_proba
+    return pd.DataFrame(rows), oof_predictions
 
 
 def tuning_report(
