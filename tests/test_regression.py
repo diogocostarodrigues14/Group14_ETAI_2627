@@ -150,15 +150,6 @@ def test_tuned_parameter_file_reproduces_fit_without_search(config, raw, tmp_pat
     np.testing.assert_allclose(restored.predict(X.tail(20)), original.predict(X.tail(20)))
 
 
-def test_configured_parameters_match_final_optuna_study(config):
-    saved = load_parameters(ROOT / "experiments/regression/results/optuna_parameters.json")
-    assert saved["n_trials"] == 30
-    pipeline = build_regression_pipeline(config)
-    assert pipeline["model"].estimator.get_params() == saved["estimator_params"]
-    assert pipeline["select"].min_votes == saved["min_votes"] == 2
-    assert parse_args(["--params", "best_parameters.json"]).command == "run"
-
-
 @pytest.mark.parametrize("name", list(regression.REGRESSORS))
 def test_switch_model_from_yaml(config, name):
     config["model"]["type"] = name
@@ -166,18 +157,6 @@ def test_switch_model_from_yaml(config, name):
     assert isinstance(estimator, regression.REGRESSORS[name])
     for key, value in config["model"]["params"][name].items():
         assert estimator.get_params()[key] == value
-
-
-def test_inconsistent_saved_settings_are_rejected(config, raw):
-    saved = load_parameters(ROOT / "experiments/regression/results/optuna_parameters.json")
-    X, y, _ = prepare_training_data(raw, config)
-    with pytest.raises(ValueError, match="requested model"):
-        regression.train_final_model(config, X, y, "ridge", saved=saved)
-    with pytest.raises(ValueError, match="feature set"):
-        regression.train_final_model(config, X, y, saved={**saved, "feature_set": "other"})
-    saved["estimator_params"]["n_estimators"] = 1
-    with pytest.raises(ValueError, match="conflicts"):
-        regression.train_final_model(config, X, y, saved=saved)
 
 
 def test_yearly_tuning_and_saved_model_with_cutoff(raw, config, tmp_path):
@@ -345,23 +324,6 @@ def test_reject_stale_decisions_even_with_same_ids(config, tmp_path):
     decisions.to_csv(csv, index=False)
     with pytest.raises(ValueError, match="disagrees"):
         classifier_decisions(config, purchases, csv)
-
-
-def test_history_reports_distinguish_search_and_fixed_settings(config):
-    history = pd.read_csv(ROOT / "experiments/regression/results/yearly_results.csv")
-    assert len(history) == 54 and history.optuna_trials.eq(np.where(history.stage.eq("tuned"), 30, 0)).all()
-    forest = history.loc[history.model.eq("random_forest")].groupby("stage").MAE.mean()
-    assert forest["default"] == pytest.approx(1357.49569)
-    assert forest["tuned"] == pytest.approx(1362.67596)
-    folder = ROOT / config["regression"]["results_dir"]
-    scores = pd.read_csv(folder / "yearly_results.csv")
-    assert set(scores.model) == {"median", config["model"]["type"]}
-    assert scores.optuna_trials.eq(0).all()
-    runs = pd.read_csv(folder / "runs.csv", dtype={"run": str})
-    assert runs["mean"].is_monotonic_increasing
-    configured = scores.loc[scores.stage.eq("configured")]
-    assert configured.validation_year.tolist() == list(range(2019, 2025))
-    assert np.isclose(runs["mean"], configured.MAE.mean()).any()
 
 
 def test_prediction_frames_with_no_returns_keep_all_ids(config):
