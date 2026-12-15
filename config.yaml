@@ -362,3 +362,10 @@ yearly_cv:
   initial_train_years: 4
   inner_initial_train_years: 2
   gap_days: 90
+
+explain:                 # SHAP (src/explainability.py); corre no fim do main
+  enabled: true
+  n_rows: 300            # compras do treino explicadas (gráficos globais)
+  n_background: 80       # compras que definem a "compra média" do SHAP
+  random_state: 42
+  ids: []                # compras do test a explicar; vazio = prob. mais baixa e a mais alta

@@ -27,6 +27,7 @@ from src.preprocessing import (
 )
 from src.temporal_split import YearlyExpandingWindowSplit
 from src.tuning_yearly import nested_cross_validate, tune_pipeline, tuning_report
+from src.explainability import explain_model
 from src.results import save_run, save_scores
 from predict import predict
 
@@ -459,6 +460,12 @@ def main():
     ]
     if submission_path:
         report_sections.append(f"Submission file: {submission_path}")
+    if test_path and config.get("explain", {}).get("enabled", False):
+        explanations = explain_model(
+            pipeline, X_dev, df_test, decision_threshold, config, model_type, run
+        )
+        print(explanations)
+        report_sections.append(explanations)
     if tuning_enabled:
         report_sections.append(
             tuning_report(
