@@ -184,7 +184,16 @@ def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_so
     always_drop = set(drop_columns) | {target}
     feature_cols = [c for c in df.columns if c not in always_drop]
     X = df[feature_cols]
-    return X, y 
+    return X, y
+
+
+def prepare_purchases(raw: pd.DataFrame, config: dict, *, training: bool):
+    """Prepare both tasks in the same order. Learned transforms stay inside CV."""
+    frame, removed = drop_empty_rows(raw, min_missing_share=0.9) if training else (raw, 0)
+    frame = clean_dataset(frame, config["diagnostics"])
+    sources = config["preprocessing"].get("mnar_indicator_sources", [])
+    X, y = split_features_target(frame, config["data"], sources)
+    return X, y, frame, removed
 
 
 _SCALERS = {"none": "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
@@ -377,15 +386,17 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     col_transformer = ColumnTransformer(transformers, remainder='drop')
 
     # 4. A Pipeline Mestra (A Magia acontece aqui)
-    # Primeiro passo: taxa de recompra (precisa do customer_id, da data e do target).
-    preprocessing_steps = [(
-        "taxa_recompra",
-        CustomerRepurchaseRate(
-            customer_column=coluna_cliente,
-            lag_days=repurchase_config.get("lag_days", 90),
-            output_column=repurchase_column,
-        ),
-    )]
+    # Repurchase rates require binary outcomes. Skip this step for spend models.
+    preprocessing_steps = []
+    if repurchase_column in numeric_features:
+        preprocessing_steps.append((
+            "taxa_recompra",
+            CustomerRepurchaseRate(
+                customer_column=coluna_cliente,
+                lag_days=repurchase_config.get("lag_days", 90),
+                output_column=repurchase_column,
+            ),
+        ))
     if cap_columns:
         preprocessing_steps.append((
             "percentile_cap",

@@ -7,6 +7,8 @@ wheels/
 *.egg-info
 # Virtual environments
 .venv
-tests/
+.pytest_cache/
+
+# Generated results and trained models
 results/
 models/

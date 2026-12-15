@@ -1,0 +1,93 @@
+# Paths, cleaning rules, feature engineering, imputation, transforms and
+# calendar windows come from the same config as main_teste2.py.
+shared_config: config.yaml
+
+model:
+  # Change type to select a different regressor and its own parameters.
+  type: random_forest
+  params:
+    # Best final Optuna trial (30 trials, 20261215_171434). Reuse without search.
+    random_forest:
+      n_estimators: 135
+      max_features: 0.9321717760533803
+      min_samples_leaf: 36
+      random_state: 42
+      n_jobs: 1
+    ridge: {alpha: 100.0}
+    decision_tree: {max_depth: 4, min_samples_leaf: 25, random_state: 42}
+    gradient_boosting: {n_estimators: 180, learning_rate: 0.05, max_depth: 2, min_samples_leaf: 10, random_state: 42}
+
+regression:
+  feature_set: group_numeric_29   # shared numeric features except the binary repurchase rate
+  model_path: models/regression.joblib
+  results_dir: results/regression
+  runs_dir: results/regression_runs
+  combined_path: results/combined_predictions.csv
+
+shap:
+  enabled: false
+  max_rows: 150
+  random_state: 42
+  output_dir: results/explainability/regression
+
+feature_selection:
+  enabled: true
+  min_votes: 2
+  random_state: 42
+  search_space:
+    select__min_votes: {type: int, low: 1, high: 3}
+
+tuning:
+  enabled: false  # Only enable to run a new search with regression_main.py.
+  n_trials: 30
+  random_state: 42
+  search_spaces:
+    ridge:
+      model__estimator__alpha:
+        type: float
+        low: 0.1
+        high: 1000.0
+        log: true
+    decision_tree:
+      model__estimator__max_depth:
+        type: int
+        low: 2
+        high: 12
+      model__estimator__min_samples_leaf:
+        type: int
+        low: 5
+        high: 80
+        log: true
+    random_forest:
+      model__estimator__n_estimators:
+        type: int
+        low: 100
+        high: 300
+      model__estimator__max_features:
+        type: float
+        low: 0.5
+        high: 1.0
+      model__estimator__min_samples_leaf:
+        type: int
+        low: 5
+        high: 40
+        log: true
+    gradient_boosting:
+      model__estimator__n_estimators:
+        type: int
+        low: 80
+        high: 250
+      model__estimator__learning_rate:
+        type: float
+        low: 0.02
+        high: 0.15
+        log: true
+      model__estimator__max_depth:
+        type: int
+        low: 1
+        high: 4
+      model__estimator__min_samples_leaf:
+        type: int
+        low: 5
+        high: 40
+        log: true
