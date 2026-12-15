@@ -3,11 +3,11 @@
 shared_config: config.yaml
 
 regression:
-  selected_model: ridge
+  selected_model: random_forest
   feature_set: group_numeric_29   # shared numeric features except the binary repurchase rate
   use_evaluation_selection: false
   classification_path: results/regression_shared/classification.csv
-  model_path: models/regression_shared.joblib
+  model_path: models/regression_shared_random_forest.joblib
   results_dir: results/regression_shared
   output_path: results/regression_shared/predictions.csv
 
@@ -20,7 +20,7 @@ feature_selection:
 
 tuning:
   enabled: true
-  n_trials: 10
+  n_trials: 30
   random_state: 42
   search_spaces:
     ridge:
