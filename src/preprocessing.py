@@ -16,6 +16,7 @@ from sklearn.model_selection import train_test_split
 # Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
 from src.custom_transformers import (
     CustomerRepurchaseRate,
+    DeducaoExata,
     ImputadorTemporalAvancado,
     LogTransformer,
     PercentileCapper,
@@ -394,6 +395,10 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
             ),
         ))
 
+    # Antes de imputar: calcula o que é dedutível da própria linha (ex.: média = total / nº compras).
+    if preprocessing_config.get("exact_deduction", False):
+        preprocessing_steps.append(("deducao_exata", DeducaoExata()))
+
     preprocessing_steps.append(
         # Imputação Temporal (precisa do ID do cliente vivo)
         ("imputacao_inteligente", ImputadorTemporalAvancado(
@@ -408,6 +413,13 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
             ),
             values_when_new_customer=conditional_imputation.get(
                 "values_when_new_customer",
+                {},
+            ),
+            single_purchase_flag_column=conditional_imputation.get(
+                "single_purchase_flag_column"
+            ),
+            values_when_single_purchase=conditional_imputation.get(
+                "values_when_single_purchase",
                 {},
             ),
         ))

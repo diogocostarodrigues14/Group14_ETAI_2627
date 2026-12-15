@@ -203,8 +203,12 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         new_customer_flag_column=None,
         zero_columns_when_new_customer=None,
         values_when_new_customer=None,
+        single_purchase_flag_column=None,
+        values_when_single_purchase=None,
     ):
         self.dicionario_estrategias = dicionario_estrategias
+        self.single_purchase_flag_column = single_purchase_flag_column
+        self.values_when_single_purchase = values_when_single_purchase
         self.coluna_cliente = coluna_cliente
         self.coluna_data = coluna_data
         self.new_customer_flag_column = new_customer_flag_column
@@ -399,7 +403,7 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             if col not in self.dicionario_estrategias:
                 X_out[col] = X_out[col].fillna(fallback)
 
-        return self._apply_new_customer_conditional_imputation(X, X_out)
+        return self._apply_conditional_imputation(X, X_out)
 
     def transform(self, X):
         X_out = X.copy()
@@ -479,7 +483,7 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             if col not in self.dicionario_estrategias:
                 X_out[col] = X_out[col].fillna(fallback)
 
-        return self._apply_new_customer_conditional_imputation(X, X_out)
+        return self._apply_conditional_imputation(X, X_out)
 
     def _impute_annual_spend_expanding(self, X, X_out, annual_column):
         dates = self._parse_dates(X).reset_index(drop=True)
@@ -581,7 +585,15 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
             )
         return pd.to_datetime(X[self.coluna_data], errors="coerce")
 
-    def _apply_new_customer_conditional_imputation(self, X, X_out):
+    def _apply_conditional_imputation(self, X, X_out):
+        """Valores fixos para quem tem pouco histórico (só onde o valor original está vazio):
+        clientes novos (new_customer_flag) e clientes com 1 compra anterior (single_purchase_flag)."""
+        # Clientes com 1 compra anterior: valores que não existem (ex.: sem intervalos
+        # entre compras anteriores não há intervalo médio) -> valor fixo, como o -1.
+        for column, value in (self.values_when_single_purchase or {}).items():
+            has_one_purchase = X[self.single_purchase_flag_column].eq(1)
+            X_out.loc[(has_one_purchase & X[column].isna()).to_numpy(), column] = value
+
         zero_columns = list(self.zero_columns_when_new_customer or [])
         conditional_values = dict(self.values_when_new_customer or {})
         columns = list(dict.fromkeys([*zero_columns, *conditional_values]))
@@ -602,6 +614,44 @@ class ImputadorTemporalAvancado(BaseEstimator, TransformerMixin):
         if pd.isna(customer):
             return "__missing_customer__"
         return customer
+
+class DeducaoExata(BaseEstimator, TransformerMixin):
+    """
+    Antes de imputar, calcula os valores em falta que são dedutíveis da própria linha.
+
+    Só preenche valores vazios e só usa colunas da mesma linha (sem outras linhas, sem target):
+      prior_mean_purchase_value    = prior_total_spend / prior_purchase_count
+      days_since_previous_purchase = customer_tenure_days                      (1 compra anterior)
+      days_since_previous_purchase = tenure - prior_mean_gap_days * (n - 1)    (n >= 2 compras)
+      prior_mean_gap_days          = (tenure - days_since_previous_purchase) / (n - 1)  (n >= 2)
+    Nos dados de treino, estas igualdades batem certo em 99.7%-100% das linhas completas.
+    O que não for dedutível segue para o ImputadorTemporalAvancado.
+    """
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        X = X.copy()
+        n = X["prior_purchase_count"]
+        tenure = X["customer_tenure_days"]
+        total = X["prior_total_spend"]
+        # Valores originais: cada fórmula usa só valores observados, nunca outro valor deduzido.
+        days_since = X["days_since_previous_purchase"].copy()
+        mean_gap = X["prior_mean_gap_days"].copy()
+
+        fill = X["prior_mean_purchase_value"].isna() & (n > 0) & total.notna()
+        X.loc[fill, "prior_mean_purchase_value"] = total[fill] / n[fill]
+
+        fill = days_since.isna() & (n == 1) & tenure.notna()
+        X.loc[fill, "days_since_previous_purchase"] = tenure[fill]
+        fill = days_since.isna() & (n >= 2) & mean_gap.notna() & tenure.notna()
+        X.loc[fill, "days_since_previous_purchase"] = (tenure - mean_gap * (n - 1))[fill].clip(lower=0)
+
+        fill = mean_gap.isna() & (n >= 2) & days_since.notna() & tenure.notna()
+        X.loc[fill, "prior_mean_gap_days"] = ((tenure - days_since) / (n - 1))[fill].clip(lower=0)
+        return X
+
 
 class CustomerRepurchaseRate(BaseEstimator, TransformerMixin):
     """
