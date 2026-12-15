@@ -2,14 +2,33 @@
 # calendar windows come from the same config as main_teste2.py.
 shared_config: config.yaml
 
+model:
+  # Change type to select a different regressor and its own parameters.
+  type: random_forest
+  params:
+    # Best final Optuna trial (30 trials, 20261215_171434). Reuse without search.
+    random_forest:
+      n_estimators: 135
+      max_features: 0.9321717760533803
+      min_samples_leaf: 36
+      random_state: 42
+      n_jobs: 1
+    ridge: {alpha: 100.0}
+    decision_tree: {max_depth: 4, min_samples_leaf: 25, random_state: 42}
+    gradient_boosting: {n_estimators: 180, learning_rate: 0.05, max_depth: 2, min_samples_leaf: 10, random_state: 42}
+
 regression:
-  selected_model: random_forest
   feature_set: group_numeric_29   # shared numeric features except the binary repurchase rate
-  use_evaluation_selection: false
-  classification_path: results/regression_shared/classification.csv
-  model_path: models/regression_shared_random_forest.joblib
-  results_dir: results/regression_shared
-  output_path: results/regression_shared/predictions.csv
+  model_path: models/regression.joblib
+  results_dir: results/regression
+  runs_dir: results/regression_runs
+  combined_path: results/combined_predictions.csv
+
+shap:
+  enabled: false
+  max_rows: 150
+  random_state: 42
+  output_dir: results/explainability/regression
 
 feature_selection:
   enabled: true
@@ -19,7 +38,7 @@ feature_selection:
     select__min_votes: {type: int, low: 1, high: 3}
 
 tuning:
-  enabled: true
+  enabled: false  # Only enable to run a new search with regression_main.py.
   n_trials: 30
   random_state: 42
   search_spaces:
@@ -72,50 +91,3 @@ tuning:
         low: 5
         high: 40
         log: true
-
-# Optional historical comparisons, using the same imputer and transforms.
-feature_sets:
-  shared_annual_imputation:
-    numeric:
-    - days_since_previous_purchase
-    - customer_tenure_days
-    - prior_purchase_count
-    - purchase_count_30d
-    - purchase_count_90d
-    - purchase_count_180d
-    - spend_30d
-    - spend_90d
-    - spend_180d
-    - spend_365d
-    indicators:
-    - annual_spend_was_missing
-  without_current_basket:
-    numeric:
-    - days_since_previous_purchase
-    - customer_tenure_days
-    - prior_purchase_count
-    - purchase_count_30d
-    - purchase_count_90d
-    - purchase_count_180d
-    - spend_30d
-    - spend_90d
-    - spend_180d
-    - spend_365d
-    - prior_total_spend
-  all_predictors:
-    numeric:
-    - Total a Pagar
-    - Custo
-    - N_ Detalhes
-    - invoice_count_current_purchase
-    - days_since_previous_purchase
-    - customer_tenure_days
-    - prior_purchase_count
-    - purchase_count_30d
-    - purchase_count_90d
-    - purchase_count_180d
-    - spend_30d
-    - spend_90d
-    - spend_180d
-    - spend_365d
-    - prior_total_spend

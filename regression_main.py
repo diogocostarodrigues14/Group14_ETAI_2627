@@ -1,103 +1,139 @@
-"""Run the yearly spend workflow or any one of its stages."""
+"""Validate and fit the configured 90-day spend model, or reuse a saved fit."""
 
 import argparse
+import json
+import sys
+from datetime import datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-import optuna
+import joblib
 import pandas as pd
 
-from src.data import load_data
-from src.regression import (
-    load_regression_config,
-    build_regression_pipeline,
-    model_choice,
-    prepare_training_data,
-    run_evaluation,
-    run_prediction,
-    run_training,
-    save_model,
-    set_model_output_paths,
-    train_final_model,
-    validate_pipeline,
+from src.regression import REGRESSORS, load_regression_config, prepare_training_data
+from src.regression_evaluation import evaluate_models, select_model
+from src.regression_workflow import (
+    explain_if_enabled, fit_and_save, load_parameters, new_run, save_predictions, save_report,
 )
 
 
-def run_workflow(args):
-    config = load_regression_config(args.config)
-    root = config["project_root"]
-    settings = config["regression"]
-    name, features = model_choice(config, args.model_name, args.feature_set)
-    set_model_output_paths(config, name, no_tuning=args.no_tuning)
-    raw = load_data(root / config["data"]["train_path"])
-    X, y, _ = prepare_training_data(raw, config, [features])
-    print(f"{name} | {features} | {config['yearly_cv']['gap_days']}-day gap")
-    print(f"{len(raw) - len(X)} empty rows removed | {len(X)} purchases | {y.count()} spend labels")
-
-    with TemporaryDirectory(prefix="spend_yearly_") as cache:
-        floor = build_regression_pipeline(config, "dummy", features, memory=cache)
-        pipeline = build_regression_pipeline(config, name, features, memory=cache)
-        scores = {
-            "median": validate_pipeline(config, floor, X, y, "dummy"),
-            "default": validate_pipeline(config, pipeline, X, y, name),
-        }
-        if config["tuning"]["enabled"]:
-            trials = args.trials or config["tuning"]["n_trials"]
-            print(f"Tuning with {trials} trials per outer year", flush=True)
-            scores["tuned"] = validate_pipeline(config, pipeline, X, y, name, tuned=True, trials=trials)
-
-    results = pd.concat(scores, names=["stage", "index"]).reset_index(level="stage")
-    results_dir = root / settings["results_dir"]
-    results_dir.mkdir(parents=True, exist_ok=True)
-    results.to_csv(results_dir / "yearly.csv", index=False)
-    print("Mean scores across validation years")
-    print(results.groupby("stage", sort=False)[["MAE", "RMSE", "R2"]].mean().round(4))
-    print("Scores by validation year")
-    final_scores = scores["tuned"] if "tuned" in scores else scores["default"]
-    print(final_scores.drop(columns="best_params").round(4).to_string(index=False))
-
-    pipeline, metadata = train_final_model(config, X, y, name, features, args.trials)
-    model_path = save_model(config, pipeline, metadata)
-
-    decisions = args.classification or root / settings["classification_path"]
-    if decisions.exists() or args.classification:
-        output = args.output or root / settings["output_path"]
-        run_prediction(args.config, root / config["data"]["test_path"], decisions, output, model_path)
-    else:
-        print(f"Skipped prediction. Provide classifier decisions in {decisions} or use --classification.")
-
-
-def main():
+def parse_args(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help")):
+        argv.insert(0, "run")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", default="run", choices=("run", "evaluate", "train", "predict"))
-    parser.add_argument("--config", type=Path, default=Path("config_regression.yaml"))
-    parser.add_argument("--no-tuning", action="store_true", help="Save a separate default-parameter fit for run or train.")
-    parser.add_argument("--trials", type=int, help="Override the number of Optuna trials.")
-    parser.add_argument("--model-name", choices=("ridge", "decision_tree", "random_forest", "gradient_boosting"))
-    parser.add_argument("--feature-set", help="Spend candidate set from config_regression.yaml.")
-    parser.add_argument("--input", type=Path, help="Raw purchase CSV for predict.")
-    parser.add_argument("--classification", type=Path, help="Classifier decisions for every input ID.")
-    parser.add_argument("--output", type=Path, help="Output CSV for conditional spend predictions.")
-    parser.add_argument("--model", type=Path, help="Saved model to load for predict.")
-    args = parser.parse_args()
-    if args.no_tuning and (args.command not in ("run", "train") or args.trials is not None):
-        parser.error("--no-tuning is available with run or train and cannot be combined with --trials.")
-    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command, help_text in [
+        ("run", "Validate, fit and predict with the configured model (default)."),
+        ("train", "Fit a separate model without validation or predictions."),
+        ("predict", "Predict with the fitted classifier and spend model."),
+        ("evaluate", "Compare regressors without replacing the fitted model."),
+    ]:
+        sub = commands.add_parser(command, help=help_text)
+        sub.add_argument("--config", type=Path, default=Path("config_regression.yaml"))
+        if command in ("run", "predict"):
+            sub.add_argument("--classification", type=Path, help="Check supplied decisions against the classifier.")
+        if command == "predict":
+            sub.add_argument("--model", type=Path)
+            sub.add_argument("--input", type=Path)
+            sub.add_argument("--output", type=Path)
+        else:
+            sub.add_argument("--model-name", choices=list(REGRESSORS))
+            sub.add_argument("--trials", type=int)
+            group = sub.add_mutually_exclusive_group()
+            group.add_argument("--stage", choices=("default", "tuned"))
+            group.add_argument("--no-tuning", action="store_const", const="default", dest="stage")
+            if command != "evaluate":
+                group.add_argument("--params", type=Path, help="Refit from a parameter JSON without searching.")
+    args = parser.parse_args(argv)
+    if getattr(args, "trials", None) is not None:
+        if args.trials < 1 or args.stage == "default" or getattr(args, "params", None):
+            parser.error("--trials requires a positive integer and tuning.")
+    return args
 
-    if args.command == "run":
-        run_workflow(args)
-    elif args.command == "evaluate":
-        run_evaluation(
-            args.config, args.trials,
-            model_names=[args.model_name] if args.model_name else None,
-            feature_sets=[args.feature_set] if args.feature_set else None,
+
+def predict_saved(config, *, model=None, input_path=None, output=None, supplied=None, joint=False):
+    root, settings = config["project_root"], config["regression"]
+    path = model or root / settings["model_path"]
+    source = input_path or root / config["data"]["test_path"]
+    if not path.is_file() or not (root / config["classifier_path"]).is_file():
+        raise FileNotFoundError("Run python main.py first to train both models.")
+    if output and (output.suffix.lower() != ".csv" or output.resolve() == source.resolve()
+                   or output.resolve().is_relative_to((root / settings["results_dir"]).resolve())):
+        raise ValueError("Choose a separate CSV outside the release and input data.")
+    artifact = joblib.load(path)
+    name = artifact["selected_model"]
+    run = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    results = root / settings["results_dir"]
+    destination = output or results / f"submission_{name}_{run}.csv"
+    combined = root / settings["combined_path"]
+    if joint and input_path:
+        combined = combined.with_name(f"combined_predictions_{run}.csv")
+    return save_predictions(
+        config, artifact["pipeline"], pd.read_csv(source), destination, supplied=supplied,
+        combined_path=combined if joint else None,
+        classification_path=combined.parent / f"submission_classification_{run}.csv" if joint else None,
+    )
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    config = load_regression_config(args.config)
+    root, settings = config["project_root"], config["regression"]
+    if args.command == "predict":
+        return predict_saved(config, model=args.model, input_path=args.input, output=args.output,
+                             supplied=args.classification)
+
+    saved = load_parameters(args.params) if getattr(args, "params", None) else None
+    name = args.model_name or (saved["selected_model"] if saved else config["model"]["type"])
+    tune = args.stage == "tuned" or args.trials is not None
+    if args.stage is None and not saved:
+        tune = tune or config["tuning"]["enabled"]
+    stage = "saved" if saved else ("tuned" if tune else "configured")
+    if tune:
+        import optuna
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+    raw = pd.read_csv(root / config["data"]["train_path"])
+    X, y, _ = prepare_training_data(raw, config)
+    run = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if args.command == "evaluate":
+        folder = new_run(config, "evaluation")
+        scores = evaluate_models(
+            config, X, y, model_names=[name] if args.model_name else None,
+            stages=("configured", "tuned") if tune else ("configured",), trials=args.trials,
         )
-    elif args.command == "train":
-        run_training(args.config, args.model_name, args.feature_set, args.trials, no_tuning=args.no_tuning)
+        scores.to_csv(folder / "yearly_results.csv", index=False)
+        summary = select_model(scores)
+        summary.to_csv(folder / "model_comparison.csv", index=False)
+        print(summary.round(4).to_string(index=False))
+        print(f"Results saved to '{folder}'")
+        return
+
+    # One-off experiments must leave the configured delivery model intact.
+    separate = args.command == "train" or saved is not None or args.model_name is not None or tune
+    folder = new_run(config, f"{name}_{stage}") if separate else root / settings["results_dir"]
+    model_path = folder / "regression.joblib" if separate else root / settings["model_path"]
+    if args.command == "run" and not saved:
+        print(f"Model: {name} | metric: MAE | parameters: {stage}", flush=True)
+        scores = evaluate_models(config, X, y, model_names=[name], stages=(stage,), trials=args.trials)
+    pipeline = fit_and_save(config, X, y, folder, name, stage, args.trials,
+                            saved=saved, model_path=model_path)
+    explain_if_enabled(config, args.config, model_path,
+                       folder / "shap" if separate else root / config["shap"]["output_dir"])
+    if args.command == "train":
+        return
+    submission = None
+    if (root / config["classifier_path"]).is_file():
+        submission = folder / f"submission_{name}_{run}.csv"
+        save_predictions(
+            config, pipeline, pd.read_csv(root / config["data"]["test_path"]), submission,
+            supplied=args.classification,
+            combined_path=folder / "combined_predictions.csv" if separate else root / settings["combined_path"],
+        )
     else:
-        if args.input is None or args.classification is None:
-            parser.error("predict requires --input and --classification.")
-        run_prediction(args.config, args.input, args.classification, args.output, args.model)
+        print("Classifier missing. Run python main.py to generate conditional predictions.")
+    if not saved:
+        metadata = json.loads((folder / "best_parameters.json").read_text(encoding="utf-8"))
+        save_report(config, folder, run, scores, metadata, len(raw) - len(X), submission)
 
 
 if __name__ == "__main__":

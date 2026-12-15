@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import joblib
 import numpy as np
-import optuna
 import pandas as pd
 import yaml
 from sklearn.base import BaseEstimator, RegressorMixin, clone
@@ -16,21 +14,25 @@ from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.feature_selection import SelectorMixin
 from sklearn.linear_model import Lasso, Ridge
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import mean_absolute_error
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
-from src.data import load_data
-from src.evaluate_yearly import cross_validate_pipeline
 from src.preprocessing import prepare_purchases
 from src.regression_preprocessing import build_regression_preprocessor
 from src.temporal_split import YearlyExpandingWindowSplit
-from src.tuning_yearly import nested_cross_validate, tune_pipeline
+from src.tuning_yearly import tune_pipeline
 
 SPEND_TARGET = "spend_next_90d"
 RETURN_TARGET = "repeat_purchase_90d"
 DEFAULT_FEATURE_SET = "group_numeric_29"
+REGRESSORS = {
+    "random_forest": RandomForestRegressor,
+    "ridge": Ridge,
+    "decision_tree": DecisionTreeRegressor,
+    "gradient_boosting": GradientBoostingRegressor,
+}
 
 
 def _labelled_rows(y):
@@ -148,10 +150,15 @@ def load_regression_config(path: Path) -> dict:
         col for col in prep["numeric_features"] if col != "customer_repurchase_rate_90d"
     ]
     prep["imputation_strategies"].pop("customer_repurchase_rate_90d", None)
-    prep["feature_sets"] = {
-        **task.get("feature_sets", {}),
-        DEFAULT_FEATURE_SET: {"numeric": prep["numeric_features"]},
-    }
+    settings = task["regression"]
+    name = task["model"]["type"]
+    if name not in REGRESSORS or name not in task["model"]["params"]:
+        raise ValueError(f"Configure a supported model and its parameters for {name}.")
+    for section in ("feature_selection", "tuning", "shap"):
+        if not isinstance(task[section]["enabled"], bool):
+            raise ValueError(f"{section}.enabled must be true or false.")
+    if settings["feature_set"] != DEFAULT_FEATURE_SET or len(prep["numeric_features"]) != 29:
+        raise ValueError("Expected group_numeric_29. Check the shared numeric feature list.")
     return {
         **task,
         "project_root": path.parent,
@@ -160,26 +167,12 @@ def load_regression_config(path: Path) -> dict:
         "preprocessing": prep,
         "yearly_cv": shared["yearly_cv"],
         "cv": shared["cv"],
+        "classifier_path": shared["output"]["model_path"],
     }
 
 
-def _config_for_features(config, feature_sets):
-    """Only the optional older experiments need raw 30/180-day history columns."""
-    specs = config["preprocessing"]["feature_sets"]
-    unknown = set(feature_sets) - specs.keys()
-    if unknown:
-        raise ValueError(f"Unknown regression feature sets {sorted(unknown)}. Choose from {sorted(specs)}.")
-    if set(feature_sets) == {DEFAULT_FEATURE_SET}:
-        return config
-    required = {col for name in feature_sets for col in specs[name]["numeric"]}
-    diagnostics = config["diagnostics"]
-    dropped = [c for c in diagnostics.get("redundant_columns", []) if c not in required]
-    return {**config, "diagnostics": {**diagnostics, "redundant_columns": dropped}}
-
-
-def prepare_training_data(raw: pd.DataFrame, config: dict, feature_sets=None):
-    feature_sets = feature_sets or [config["regression"]["feature_set"]]
-    config = _config_for_features(config, feature_sets)
+def prepare_training_data(raw: pd.DataFrame, config: dict):
+    """Keep the entire shared frame and mask labels outside the spend population."""
     X, y, frame, _ = prepare_purchases(raw, config, training=True)
     return_target = config["data"]["classification_target"]
     if y is None or return_target not in frame:
@@ -189,9 +182,7 @@ def prepare_training_data(raw: pd.DataFrame, config: dict, feature_sets=None):
     return X, spend.where(returning & _labelled_rows(spend)), frame
 
 
-def prepare_prediction_data(raw: pd.DataFrame, config: dict, feature_set=None):
-    feature_set = feature_set or config["regression"]["feature_set"]
-    config = _config_for_features(config, [feature_set])
+def prepare_prediction_data(raw: pd.DataFrame, config: dict):
     # Cleaning sorts by date. Preserve input order for batch and single-row callers.
     raw = raw.assign(__prediction_order=np.arange(len(raw)))
     X, _, frame, _ = prepare_purchases(raw, config, training=False)
@@ -202,37 +193,20 @@ def prepare_prediction_data(raw: pd.DataFrame, config: dict, feature_set=None):
     )
 
 
-def make_regression_models(random_state: int):
-    return {
-        "ridge": Ridge(alpha=100.0),
-        "decision_tree": DecisionTreeRegressor(
-            max_depth=4, min_samples_leaf=25, random_state=random_state
-        ),
-        "random_forest": RandomForestRegressor(
-            n_estimators=180, max_features=0.8, min_samples_leaf=10,
-            random_state=random_state, n_jobs=1,
-        ),
-        "gradient_boosting": GradientBoostingRegressor(
-            n_estimators=180, learning_rate=0.05, max_depth=2,
-            min_samples_leaf=10, random_state=random_state,
-        ),
-    }
-
-
-def build_regression_pipeline(config: dict, model_name=None, feature_set=None, memory=None):
-    settings = config["regression"]
-    model_name = model_name or settings["selected_model"]
-    feature_set = feature_set or settings["feature_set"]
-    prep = build_regression_preprocessor(config["preprocessing"], feature_set)
-    models = make_regression_models(config["preprocessing"].get("random_state", 42))
-    models["dummy"] = DummyRegressor(strategy="median")
+def build_regression_pipeline(config: dict, model_name=None, *, memory=None):
+    model_name = model_name or config["model"]["type"]
+    prep = build_regression_preprocessor(config["preprocessing"])
+    if model_name == "dummy":
+        estimator = DummyRegressor(strategy="median")
+    else:
+        estimator = REGRESSORS[model_name](**config["model"]["params"][model_name])
     steps = [("prep", prep)]
     selection = config["feature_selection"]
     if selection["enabled"] and model_name != "dummy":
         steps.append(("select", SpendVoteSelector(
             min_votes=selection["min_votes"], random_state=selection["random_state"],
         )))
-    steps.append(("model", ConditionalSpendRegressor(models[model_name])))
+    steps.append(("model", ConditionalSpendRegressor(estimator)))
     return Pipeline(steps, memory=memory)
 
 
@@ -262,7 +236,7 @@ def _splitter(config: dict, *, inner=False):
         initial_train_years=cv["inner_initial_train_years" if inner else "initial_train_years"],
         gap_days=cv["gap_days"],
         # The 90-day gap truncates the latest inner year. Its remaining labels
-        # are mature and needed for tuning the first two-year training window.
+        # are mature and can contribute to the inner score.
         exclude_partial_year=not inner,
     )
 
@@ -274,127 +248,70 @@ def _negative_mae(estimator, X, y):
     return -mean_absolute_error(np.asarray(y)[mask], estimator.predict(X.iloc[mask]))
 
 
-def _score_regression(y_true, prediction) -> dict:
-    return {
-        "MAE": float(mean_absolute_error(y_true, prediction)),
-        "RMSE": float(np.sqrt(mean_squared_error(y_true, prediction))),
-        "R2": float(r2_score(y_true, prediction)) if len(y_true) > 1 else float("nan"),
-        "n_validation_returners": int(len(y_true)),
-    }
-
-
-def validate_pipeline(config, pipeline, X, y, model_name, *, tuned=False, trials=None):
-    """Use main_teste2's default or nested evaluation, scoring spend in euros."""
-    cv = _splitter(config)
-    folds = list(cv.split(X, y))
-    if not folds:
-        raise ValueError("No complete validation years with observed spend.")
-    tuning = config["tuning"]
-    scorers = {"neg_mae": _negative_mae}
-    n_jobs = config["cv"].get("n_jobs", 1)
-    space = {}
-    if tuned:
-        space = _search_spaces(config, model_name)
-        scores, oof = nested_cross_validate(
-            pipeline, X, y, cv, _splitter(config, inner=True), scorers, "neg_mae",
-            space, trials or tuning["n_trials"], tuning["random_state"], n_jobs,
-        )
-    else:
-        scores, oof = cross_validate_pipeline(pipeline, X, y, cv, scorers, "neg_mae", n_jobs)
-
-    params = scores[list(space)].to_dict("records") if tuned else [{} for _ in folds]
-    rows = []
-    for i, (_, valid) in enumerate(folds):
-        if not np.isfinite(oof[valid]).all():
-            raise ValueError("Missing or invalid validation predictions.")
-        row = {
-            "fold": i + 1,
-            "validation_year": int(X[cv.date_column].iloc[valid[0]].year),
-            "train_mae": -scores.at[i, "train"],
-            **_score_regression(y.iloc[valid], oof[valid]),
-            "optuna_trials": (trials or tuning["n_trials"]) if tuned else 0,
-            "inner_best_mae": -scores.at[i, "inner_best"] if tuned else np.nan,
-            "best_params": json.dumps(params[i], sort_keys=True),
-        }
-        rows.append(row)
-    return pd.DataFrame(rows)
-
-
-def evaluate_models(config, X, y, n_trials=None, model_names=None, feature_sets=None):
-    """Compare model families on the same spend candidates and yearly folds."""
-    model_names = model_names or list(make_regression_models(config["preprocessing"]["random_state"]))
-    feature_sets = feature_sets or [config["regression"]["feature_set"]]
-    results = []
-    with TemporaryDirectory(prefix="spend_cv_") as cache:
-        for name in model_names:
-            for features in feature_sets:
-                pipeline = build_regression_pipeline(config, name, features, memory=cache)
-                scores = validate_pipeline(
-                    config, pipeline, X, y, name,
-                    tuned=config["tuning"]["enabled"], trials=n_trials,
-                )
-                results.append(scores.assign(model=name, feature_set=features))
-    return pd.concat(results, ignore_index=True)
-
-
-def select_model(results: pd.DataFrame) -> pd.DataFrame:
-    if results.empty:
-        raise ValueError("No chronological regression results were produced.")
-    summary = (
-        results.groupby(["feature_set", "model"], as_index=False)
-        .agg(
-            mean_mae=("MAE", "mean"),
-            std_mae=("MAE", "std"),
-            mean_rmse=("RMSE", "mean"),
-            mean_r2=("R2", "mean"),
-            validation_returners=("n_validation_returners", "sum"),
-            validation_years=("validation_year", "nunique"),
-            optuna_trials=("optuna_trials", "max"),
-        )
-        .sort_values(["mean_mae", "mean_rmse"], kind="stable")
-    )
-    return summary.reset_index(drop=True)
-
-
-def train_final_model(
-    config: dict,
-    X: pd.DataFrame,
-    y: pd.Series,
-    model_name: str | None = None,
-    feature_set: str | None = None,
-    n_trials: int | None = None,
-):
-    settings = config["regression"]
-    model_name = model_name or settings.get("selected_model", "ridge")
-    feature_set = feature_set or settings["feature_set"]
-
-    # Do not train on labels whose 90-day outcome would not be mature by test start.
+def eligible_training_data(config, X, y):
+    """Use only purchases whose spend window closes before the first test date."""
     date_column = config["yearly_cv"]["date_column"]
-    test_path = Path(config["data"]["test_path"])
-    root = Path(config.get("project_root", "."))
-    test_file = (root / test_path).resolve()
-    test_start = None
-    if test_file.exists():
-        test_dates = pd.to_datetime(
-            pd.read_csv(test_file, usecols=[date_column])[date_column],
-            errors="coerce",
-        )
-        test_start = test_dates.min()
-    if test_start is not None and pd.notna(test_start):
-        cutoff = pd.Timestamp(test_start) - pd.Timedelta(days=int(config["yearly_cv"]["gap_days"]))
-        dates = pd.to_datetime(X[date_column], errors="coerce")
-        eligible_dates = dates.lt(cutoff)
-        X_fit = X.loc[eligible_dates].reset_index(drop=True)
-        y_fit = y.loc[eligible_dates].reset_index(drop=True)
-    else:
-        cutoff = None
-        X_fit, y_fit = X.reset_index(drop=True), y.reset_index(drop=True)
+    test_file = config["project_root"] / config["data"]["test_path"]
+    dates = pd.read_csv(test_file, usecols=[date_column])[date_column]
+    test_dates = pd.to_datetime(dates, errors="coerce")
+    if test_dates.empty or test_dates.isna().any():
+        raise ValueError("Every test purchase needs a valid date for the label cutoff.")
+    cutoff = test_dates.min() - pd.Timedelta(days=config["yearly_cv"]["gap_days"])
+    eligible = X[date_column].lt(cutoff)
+    if not eligible.any():
+        raise ValueError("No purchases before the label maturity cutoff.")
+    return X.loc[eligible].reset_index(drop=True), y.loc[eligible].reset_index(drop=True), cutoff
 
+
+def _apply_saved_parameters(pipeline, record):
+    """Restore estimator and voting settings without restoring fitted state."""
+    estimator = pipeline["model"].estimator
+    params = record.get("estimator_params")
+    if not isinstance(params, dict) or set(params) != set(estimator.get_params(deep=False)):
+        raise ValueError("Saved estimator parameters are incomplete or incompatible with this model.")
+    estimator.set_params(**params)
+    selector = pipeline.named_steps.get("select")
+    votes = record.get("min_votes")
+    if (selector is None) != (votes is None):
+        raise ValueError("Saved feature selection differs from the current configuration.")
+    if selector is not None:
+        selector.set_params(
+            min_votes=votes,
+            random_state=record.get("selector_random_state", selector.random_state),
+        )
+    effective = pipeline.get_params()
+    for key, value in record.get("best_params", {}).items():
+        if key not in effective or effective[key] != value:
+            raise ValueError(f"Optuna value for {key} conflicts with the saved settings.")
+
+
+def train_final_model(config, X, y, model_name=None, *, stage=None, n_trials=None, saved=None):
+    """Fit the requested stage on all mature purchases, retaining fit provenance."""
+    settings = config["regression"]
+    if saved is not None:
+        if stage not in (None, "saved") or n_trials is not None:
+            raise ValueError("Use saved parameters without a tuning stage or trial count.")
+        if saved.get("feature_set") != settings["feature_set"]:
+            raise ValueError("Saved feature set differs from the current configuration.")
+        if model_name is not None and model_name != saved.get("selected_model"):
+            raise ValueError("Saved model differs from the requested model.")
+        model_name, stage = saved["selected_model"], "saved"
+    else:
+        model_name = model_name or config["model"]["type"]
+        stage = stage or ("tuned" if config["tuning"]["enabled"] else "configured")
+        if stage not in ("configured", "tuned"):
+            raise ValueError("Unknown regression stage.")
+    if n_trials is not None and (stage != "tuned" or n_trials < 1):
+        raise ValueError("A positive trial count requires the tuned stage.")
+    X_fit, y_fit, cutoff = eligible_training_data(config, X, y)
+    date_column = config["yearly_cv"]["date_column"]
     tuning = config["tuning"]
     with TemporaryDirectory(prefix="spend_final_") as cache:
-        pipeline = build_regression_pipeline(config, model_name, feature_set, memory=cache)
+        pipeline = build_regression_pipeline(config, model_name, memory=cache)
         study = None
-        if tuning["enabled"]:
+        if saved is not None:
+            _apply_saved_parameters(pipeline, saved)
+        elif stage == "tuned":
             pipeline, study = tune_pipeline(
                 pipeline, X_fit, y_fit, _splitter(config, inner=True), _negative_mae,
                 _search_spaces(config, model_name), n_trials or tuning["n_trials"],
@@ -402,19 +319,32 @@ def train_final_model(
             )
         pipeline.fit(X_fit, y_fit)
         pipeline.memory = None
-        pipeline.feature_set_ = feature_set
     fitted_model = pipeline.named_steps["model"]
     report = feature_report(pipeline)
+    if study is not None:
+        params = study.best_params
+    elif saved is not None:
+        params = saved.get("best_params", {})
+    else:
+        params = {f"model__estimator__{key}": value
+                  for key, value in config["model"]["params"][model_name].items()}
+        if "select" in pipeline.named_steps:
+            params["select__min_votes"] = pipeline["select"].min_votes
     return pipeline, {
         "selected_model": model_name,
-        "feature_set": feature_set,
+        "stage": stage,
+        "feature_set": settings["feature_set"],
+        "n_trials": len(study.trials) if study else 0,
+        "estimator_params": fitted_model.estimator_.get_params(deep=False),
+        "min_votes": pipeline["select"].min_votes if "select" in pipeline.named_steps else None,
+        "selector_random_state": pipeline["select"].random_state if "select" in pipeline.named_steps else None,
         "selected_features": report.loc[report.selected, "feature"].tolist(),
-        "best_params": study.best_params if study else {},
+        "best_params": params,
         "final_tuning_mae_cv": -study.best_value if study else None,
         "training_purchase_rows": int(len(X_fit)),
         "labelled_returners": int(y_fit.notna().sum()),
         "latest_training_date": str(pd.to_datetime(X_fit[date_column]).max().date()),
-        "label_maturity_cutoff": str(cutoff.date()) if cutoff is not None else None,
+        "label_maturity_cutoff": str(cutoff.date()),
         "preprocessor_fit_rows": int(fitted_model.n_training_purchases_),
         "regression_fit_rows": int(fitted_model.n_labelled_returners_),
     }
@@ -441,6 +371,8 @@ def predict_returning_customers(
         return pd.DataFrame(columns=[id_column, return_column, SPEND_TARGET])
 
     predictions = pipeline.predict(X.loc[mask].reset_index(drop=True))
+    if not np.isfinite(predictions).all():
+        raise ValueError("Non-finite spend prediction.")
     output = pd.DataFrame({
         id_column: ids.loc[mask].to_numpy(),
         return_column: 1,
@@ -452,9 +384,7 @@ def predict_returning_customers(
 def predict_single_purchase(pipeline, raw_purchase: pd.DataFrame, config: dict, repeat_decision: int):
     """Return the conditional spend estimate for one new purchase.
 
-    This is the integration point for the team's client interface: the
-    classification component supplies its binary decision, and regression is
-    only executed when that decision is positive.
+    A negative classification skips the regression pipeline.
     """
     if len(raw_purchase) != 1:
         raise ValueError("The client interface must pass exactly one purchase row.")
@@ -473,8 +403,10 @@ def predict_single_purchase(pipeline, raw_purchase: pd.DataFrame, config: dict, 
             SPEND_TARGET: None,
         }
 
-    X, _ = prepare_prediction_data(raw_purchase, config, getattr(pipeline, "feature_set_", None))
+    X, _ = prepare_prediction_data(raw_purchase, config)
     spend = float(pipeline.predict(X)[0])
+    if not np.isfinite(spend):
+        raise ValueError("Non-finite spend prediction.")
     return {
         id_column: purchase_id,
         RETURN_TARGET: 1,
@@ -482,136 +414,18 @@ def predict_single_purchase(pipeline, raw_purchase: pd.DataFrame, config: dict, 
     }
 
 
-def run_evaluation(
-    config_path: Path,
-    trials: int | None = None,
-    model_names: list[str] | None = None,
-    feature_sets: list[str] | None = None,
-):
-    optuna.logging.set_verbosity(optuna.logging.WARNING)
-    config = load_regression_config(config_path)
-    root = config["project_root"]
-    raw = load_data(root / config["data"]["train_path"])
-    X, y, _ = prepare_training_data(raw, config, feature_sets)
-    results = evaluate_models(
-        config, X, y, n_trials=trials,
-        model_names=model_names, feature_sets=feature_sets,
-    )
-    summary = select_model(results)
-
-    results_dir = root / config["regression"]["results_dir"]
-    results_dir.mkdir(parents=True, exist_ok=True)
-    if model_names is not None or feature_sets is not None:
-        suffix = "_".join([*(model_names or ["all"]), *(feature_sets or ["all-features"])])
-        results.to_csv(results_dir / f"regression_cv_{suffix}.csv", index=False)
-        summary.to_csv(results_dir / f"regression_comparison_{suffix}.csv", index=False)
-    else:
-        results.to_csv(results_dir / "regression_nested_cv.csv", index=False)
-        summary.to_csv(results_dir / "regression_model_comparison.csv", index=False)
-    best = summary.iloc[0]
-    selection = {
-        "selected_model": str(best["model"]),
-        "feature_set": str(best["feature_set"]),
-        "selection_metric": "mean chronological MAE",
-        "mean_validation_mae": float(best["mean_mae"]),
-        "mean_validation_rmse": float(best["mean_rmse"]),
-        "mean_validation_r2": float(best["mean_r2"]),
-        "validation_years": int(best["validation_years"]),
-    }
-    if model_names is None and feature_sets is None:
-        with (results_dir / "regression_model_selection.yaml").open("w", encoding="utf-8") as file:
-            yaml.safe_dump(selection, file, sort_keys=False, allow_unicode=True)
-    print("Chronological validation by model and year")
-    print(results.drop(columns="best_params").round(3).to_string(index=False))
-    print("\nModel summary (lower MAE is better):")
-    print(summary.round(3).to_string(index=False))
-    return results, summary
-
-
-def model_choice(config, model_name=None, feature_set=None):
-    settings = config["regression"]
-    path = config["project_root"] / settings["results_dir"] / "regression_model_selection.yaml"
-    selection = {}
-    if settings.get("use_evaluation_selection", False) and path.exists():
-        selection = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return (
-        model_name or selection.get("selected_model") or settings["selected_model"],
-        feature_set or selection.get("feature_set") or settings["feature_set"],
-    )
-
-
-def set_model_output_paths(config, name, *, no_tuning=False):
-    """Keep the configured model and its reports when training another family."""
-    settings = config["regression"]
-    if no_tuning:
-        config["tuning"]["enabled"] = False
-        name = f"{name}_default"
-    if name != settings["selected_model"]:
-        model = Path(settings["model_path"])
-        settings["model_path"] = str(model.with_stem(f"{model.stem}_{name}"))
-        folder = Path(settings["results_dir"]) / name
-        settings["results_dir"] = str(folder)
-        settings["output_path"] = str(folder / Path(settings["output_path"]).name)
-
-
-def run_training(
-    config_path: Path, model_name: str | None = None,
-    feature_set: str | None = None, trials: int | None = None, *, no_tuning=False,
-):
-    optuna.logging.set_verbosity(optuna.logging.WARNING)
-    config = load_regression_config(config_path)
-    root = config["project_root"]
-    selected_name, selected_features = model_choice(config, model_name, feature_set)
-    set_model_output_paths(config, selected_name, no_tuning=no_tuning)
-    raw = load_data(root / config["data"]["train_path"])
-    X, y, _ = prepare_training_data(raw, config, [selected_features])
-    pipeline, metadata = train_final_model(
-        config, X, y, selected_name, selected_features, n_trials=trials
-    )
-
-    return save_model(config, pipeline, metadata)
-
-
-def save_model(config, pipeline, metadata):
-    settings = config["regression"]
-    root = config["project_root"]
-    results_dir = root / settings["results_dir"]
-    results_dir.mkdir(parents=True, exist_ok=True)
-    feature_report(pipeline).to_csv(results_dir / "feature_selection.csv", index=False)
-    model_path = root / settings["model_path"]
+def save_model(model_path: Path, pipeline, metadata: dict):
+    """Serialize the fitted pipeline and verify that it can be reloaded."""
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"pipeline": pipeline, **metadata}, model_path)
-    print(f"Saved conditional spend model to {model_path}")
-    print(f"Fitted on {metadata['labelled_returners']} labelled returners. Parameters {metadata['best_params']}")
-    print(f"Selected {len(metadata['selected_features'])} inputs")
-    for feature in metadata["selected_features"]:
-        print(f"  {feature}")
-    return model_path
+    joblib.dump({"pipeline": pipeline, **metadata}, model_path, compress=3)
+    return joblib.load(model_path)
 
 
-def run_prediction(config_path: Path, input_path: Path, classification_path: Path,
-                   output_path: Path | None = None, model_path: Path | None = None):
-    config = load_regression_config(config_path)
-    root = config["project_root"]
-    model_path = model_path or (root / config["regression"]["model_path"])
-    artifact = joblib.load(model_path)
-    raw = load_data(input_path)
+def predict_batch(config, pipeline, raw, decisions):
+    """Score only returners in the original purchase order."""
+    X, frame = prepare_prediction_data(raw, config)
     id_column = config["diagnostics"].get("id_column", "ID")
-    X, frame = prepare_prediction_data(raw, config, artifact["feature_set"])
-    decisions = pd.read_csv(classification_path)
-    output = predict_returning_customers(
-        artifact["pipeline"], X, frame[id_column], decisions,
-        id_column=config["diagnostics"].get("id_column", "ID"),
-        return_column=config["data"].get("classification_target", RETURN_TARGET),
+    return predict_returning_customers(
+        pipeline, X, frame[id_column], decisions, id_column=id_column,
+        return_column=config["data"]["classification_target"],
     )
-    output_path = output_path or (root / config["regression"]["output_path"])
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output.to_csv(output_path, index=False)
-    print(f"Saved {len(output)} conditional spend predictions to {output_path}")
-    return output
-
-
-if __name__ == "__main__":
-    # Run the importable classes so joblib never serializes them as __main__.
-    from regression_main import main
-    main()

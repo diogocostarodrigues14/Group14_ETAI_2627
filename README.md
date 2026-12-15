@@ -1,26 +1,37 @@
 # ETAI Final Project
 
-## Regressão da despesa a 90 dias
+A partir de cada compra, o classificador estima se o cliente volta a comprar nos próximos 90 dias. Se a previsão for positiva, o regressor estima quanto o cliente gastará nesse período. A compra atual fica fora do montante previsto.
 
-Na raiz do repositório, executa `uv sync` e depois `uv run python regression_main.py`.
+## Executar o projeto
 
-A regressão e a classificação em `main_teste2.py` partilham a limpeza, a engenharia de variáveis, a imputação temporal, os logaritmos e o escalonamento definidos em `config.yaml`. A regressão parte das 29 variáveis numéricas comuns às duas tarefas. Em cada janela de treino, Random Forest, Gradient Boosting e Lasso votam nas variáveis que ajudam a prever `spend_next_90d` para clientes que voltaram a comprar.
+Usa Python 3.12 a partir da raiz do projeto. Com uv, instala as dependências com `uv sync --locked` e usa `uv run --locked python` nos comandos abaixo. Com o ambiente virtual ativo, basta usar `python`.
 
-O modelo final selecionado é um Random Forest treinado com o feature set
-`group_numeric_29`. A comparação utilizou 30 trials Optuna por modelo,
-seis anos de validação cronológica (2019–2024) e 2 271 observações
-com resultados de compra disponíveis. O Random Forest obteve um MAE
-médio de 1 362,68 €, ligeiramente inferior ao Gradient Boosting
-(1 366,47 €).
+| Comando | Resultado |
+|---|---|
+| `python main.py` | Valida e treina os dois modelos, guarda-os e produz os CSVs. Não executa Optuna. |
+| `python main.py predict` | Usa os dois modelos guardados e gera previsões sem os treinar. |
+| `python main.py predict --input compras.csv` | Prevê para outro ficheiro com as colunas de `data/raw/test.csv`. |
+| `python main_teste2.py` | Executa a classificação de forma independente. |
+| `python regression_main.py` | Valida e treina a regressão. Usa o classificador guardado para gerar as previsões condicionais. |
+| `python -m pytest -q` | Executa os testes. |
 
-O modelo final está guardado em
-`models/regression_shared_random_forest.joblib`. No treino final,
-foram selecionadas seis variáveis: `prior_total_spend`,
-`prior_mean_purchase_value`, `prior_std_purchase_value`, `spend_90d`,
-`spend_365d` e `purchase_month`. As previsões para os clientes
-classificados como positivos estão em
-`results/regression_shared/predictions_random_forest.csv`.
+Se as pastas `models/` e `results/` estiverem vazias, começa por `python main.py`.
 
-Usa `uv run python regression_main.py --model-name random_forest` para repetir o processo com Random Forest. Os resultados deste modelo ficam numa pasta própria. A opção `--no-tuning` usa os parâmetros iniciais da floresta e guarda uma versão separada. Esta versão obteve o menor MAE médio anual de 2019 a 2024, com 1 360,33 €.
+## Modelos entregues
 
-Consulta o [guia de regressão](docs/REGRESSION_GUIDE.md) para ver os resultados, as opções em `config_regression.yaml` e os comandos de avaliação, treino e previsão.
+| Tarefa | Modelo | Configuração | Ficheiro |
+|---|---|---|---|
+| Classificação | HistGradientBoosting com limiar de 0,45 | [config.yaml](config.yaml) | [model.joblib](models/model.joblib) |
+| Regressão | Random Forest com 135 árvores e seis variáveis selecionadas | [config_regression.yaml](config_regression.yaml) | [regression.joblib](models/regression.joblib) |
+
+A regressão reutiliza os hiperparâmetros escolhidos na pesquisa final de 30 ensaios. O tuning e o SHAP da regressão estão desligados por defeito. O [guia de regressão](docs/REGRESSION_GUIDE.md) explica como ativá-los e interpretar os resultados.
+
+## Ficheiros de previsão
+
+| Ficheiro | Conteúdo nesta entrega |
+|---|---|
+| `results/submission_<modelo>_<execução>.csv` | 986 decisões de classificação, com as colunas do [exemplo de submissão](data/raw/sample_submission.csv). |
+| `results/regression/submission_<modelo>_<execução>.csv` | 713 estimativas de despesa em euros, identificadas por `ID`. |
+| [combined_predictions.csv](results/combined_predictions.csv) | Todas as 986 compras pela ordem da entrada. A despesa fica em branco nas 273 decisões negativas. |
+
+Os resultados de validação da regressão estão no [histórico de execuções](results/regression/runs.csv) e na [tabela anual](results/regression/yearly_results.csv). Os notebooks mostram as [experiências de seleção](notebooks/01_regression_experiments.ipynb) e a [verificação do modelo entregue](notebooks/02_regression_final.ipynb).

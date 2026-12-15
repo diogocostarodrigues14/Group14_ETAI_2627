@@ -1,171 +1,104 @@
-"""Global SHAP and local SHAP/LIME explanations for the fitted spend model."""
+"""Explain the saved spend estimator on a reproducible sample of labelled purchases."""
 
-from __future__ import annotations
-
+from hashlib import sha256
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from src.regression import load_regression_config, prepare_training_data
+from src.regression import feature_report, load_regression_config, prepare_training_data
 
 
 def explain_saved_regression_model(
-    config_path: Path,
-    model_path: Path | None = None,
-    output_dir: Path | None = None,
-    max_rows: int = 150,
-    random_state: int = 42,
+    config_path: Path, model_path: Path, output_dir: Path,
+    max_rows: int = 150, random_state: int = 42,
 ):
+    """Write explanations and verify SHAP against the estimator before clipping."""
+    import shap
+    from matplotlib.figure import Figure
+
+    if max_rows < 2:
+        raise ValueError("At least two purchases are required to explain the model.")
     config = load_regression_config(config_path)
-    root = config["project_root"]
-    model_path = model_path or (root / config["regression"]["model_path"])
     artifact = joblib.load(model_path)
     pipeline = artifact["pipeline"]
-    fitted_estimator = pipeline.named_steps["model"].estimator_
-    output_dir = output_dir or (root / config["regression"]["results_dir"] / "explanations" / artifact["selected_model"])
+    estimator = pipeline["model"].estimator_
+    report = feature_report(pipeline)
+    names = report.loc[report.selected, "feature"].tolist()
+    if names != artifact["selected_features"]:
+        raise ValueError("The saved feature list differs from the fitted selector.")
+
+    raw = pd.read_csv(config["project_root"] / config["data"]["train_path"])
+    X, y, frame = prepare_training_data(raw, config)
+    date = config["yearly_cv"]["date_column"]
+    cutoff = pd.Timestamp(artifact["label_maturity_cutoff"])
+    eligible = X.loc[y.notna() & X[date].lt(cutoff)]
+    if len(eligible) != artifact["regression_fit_rows"]:
+        raise ValueError("The explanation data does not match the saved training population.")
+    sample = eligible.sample(n=min(max_rows, len(eligible)), random_state=random_state)
+    id_column = config["diagnostics"].get("id_column", "ID")
+    ids = frame.loc[sample.index, id_column].to_numpy()
+    sample = sample.reset_index(drop=True)
+    matrix = np.asarray(pipeline[:-1].transform(sample), dtype=float)
+    raw_pred = estimator.predict(matrix)
+    delivered = pipeline.predict(sample)
+    np.testing.assert_allclose(np.maximum(raw_pred, 0), delivered)
+
+    background = matrix[:50]
+    # Six selected inputs require just 64 coalitions. Evaluate the predictor
+    # directly to preserve sklearn's exact behaviour around split thresholds.
+    if len(names) <= 8:
+        explainer = shap.Explainer(estimator.predict, background, algorithm="exact", feature_names=names)
+    else:
+        explainer = shap.Explainer(estimator, background, feature_names=names)
+    explanation = explainer(matrix)
+    values = np.asarray(explanation.values).reshape(matrix.shape)
+    base = np.broadcast_to(np.asarray(explanation.base_values).ravel(), (len(ids),))
+    error = np.abs(base + values.sum(axis=1) - raw_pred)
+    if not np.isfinite(error).all() or error.max() > 0.01:
+        raise ValueError("SHAP contributions do not reconstruct the raw spend to one cent.")
+
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    raw = pd.read_csv(root / config["data"]["train_path"])
-    X, y, cleaned_frame = prepare_training_data(raw, config, [artifact["feature_set"]])
-    eligible = y.notna()
-    if artifact.get("label_maturity_cutoff"):
-        eligible &= X[config["yearly_cv"]["date_column"]] < pd.Timestamp(artifact["label_maturity_cutoff"])
-    X_eligible = X.loc[eligible].reset_index(drop=True)
-    eligible_ids = cleaned_frame.loc[eligible.to_numpy(), "ID"].reset_index(drop=True)
-
-    if len(X_eligible) > max_rows:
-        sample_positions = X_eligible.sample(n=max_rows, random_state=random_state).index.to_numpy()
-        sample = X_eligible.iloc[sample_positions].reset_index(drop=True)
-    else:
-        sample_positions = np.arange(len(X_eligible))
-        sample = X_eligible.copy()
-    transformed = np.asarray(pipeline[:-1].transform(sample), dtype=float)
-    feature_names = np.asarray(artifact["selected_features"], dtype=str)
-
-    import shap
-
-    background = transformed[: min(50, len(transformed))]
-    try:
-        explainer = shap.Explainer(fitted_estimator, background, feature_names=feature_names)
-        shap_values = explainer(transformed)
-    except Exception:
-        # Generic model-agnostic fallback for estimators without a native SHAP adapter.
-        explainer = shap.Explainer(
-            fitted_estimator.predict,
-            background,
-            feature_names=feature_names,
-        )
-        shap_values = explainer(transformed, max_evals=2 * transformed.shape[1] + 1)
-
-    values = np.asarray(shap_values.values)
-    if values.ndim == 3:
-        values = values[:, :, 0]
-    mean_absolute = np.abs(values).mean(axis=0)
-    global_summary = pd.DataFrame({
-        "feature": feature_names,
-        "mean_absolute_shap_eur": mean_absolute,
-    }).sort_values("mean_absolute_shap_eur", ascending=False)
-    global_summary.to_csv(output_dir / "shap_global.csv", index=False)
-
-    local_position = 0
-    local_values = values[local_position]
-    local_prediction = float(pipeline.predict(sample.iloc[[local_position]])[0])
-    base_value = np.asarray(shap_values.base_values)
-    if base_value.ndim == 0:
-        local_base = float(base_value)
-    elif base_value.ndim == 1:
-        local_base = float(base_value[local_position])
-    else:
-        local_base = float(base_value[local_position, 0])
-    local_summary = pd.DataFrame({
-        "feature": feature_names,
-        "scaled_feature_value": transformed[local_position],
-        "shap_value_eur": local_values,
+    predictions = pd.DataFrame({
+        id_column: ids, "raw_prediction_eur": raw_pred, "prediction_eur": delivered,
     })
-    local_summary["absolute_shap_value_eur"] = local_summary["shap_value_eur"].abs()
-    local_summary = local_summary.sort_values("absolute_shap_value_eur", ascending=False)
-    local_summary["base_value_eur"] = local_base
-    local_summary["model_prediction_eur"] = local_prediction
-    local_summary.to_csv(output_dir / "shap_local.csv", index=False)
-
-    try:
-        from matplotlib.figure import Figure
-        figure = Figure(figsize=(9, 6))
-        axes = figure.subplots()
-        plot_data = global_summary.head(12).sort_values("mean_absolute_shap_eur")
-        axes.barh(plot_data["feature"], plot_data["mean_absolute_shap_eur"])
-        axes.set_xlabel("Mean absolute SHAP value (€)")
-        axes.set_ylabel("Transformed model feature")
-        axes.set_title("Regression — global SHAP importance")
-        figure.tight_layout()
-        figure.savefig(output_dir / "shap_global.png", dpi=160)
-    except Exception as exc:
-        print(f"SHAP plot was not created: {exc}")
-
-    lime_status = "not_installed"
-    try:
-        from lime.lime_tabular import LimeTabularExplainer
-        lime_explainer = LimeTabularExplainer(
-            training_data=transformed,
-            feature_names=feature_names.tolist(),
-            mode="regression",
-            discretize_continuous=True,
-            random_state=random_state,
-        )
-        local_explanation = lime_explainer.explain_instance(
-            transformed[local_position],
-            fitted_estimator.predict,
-            num_features=min(12, transformed.shape[1]),
-        )
-        lime_rows = pd.DataFrame(
-            local_explanation.as_list(), columns=["feature_condition", "lime_weight_eur"]
-        )
-        lime_rows.to_csv(output_dir / "lime_local.csv", index=False)
-        local_explanation.save_to_file(str(output_dir / "lime_local.html"))
-        lime_status = "created"
-    except ImportError:
-        print("LIME is not installed. Install requirements.txt and rerun this command.")
-    except Exception as exc:
-        lime_status = f"error: {exc}"
-        print(f"LIME explanation could not be created: {exc}")
+    contributions = pd.DataFrame(values, columns=["shap_" + name for name in names])
+    pd.concat([predictions.assign(base_value_eur=base), contributions], axis=1).to_csv(
+        output_dir / "shap_values.csv", index=False,
+    )
+    importance = pd.DataFrame({
+        "feature": names, "mean_absolute_shap_eur": np.abs(values).mean(axis=0),
+    }).sort_values("mean_absolute_shap_eur", ascending=False)
+    importance.to_csv(output_dir / "shap_global.csv", index=False)
+    local = pd.DataFrame({
+        "feature": names, "scaled_feature_value": matrix[0], "shap_value_eur": values[0],
+        "base_value_eur": base[0], "raw_prediction_eur": raw_pred[0],
+        "prediction_eur": delivered[0],
+    }).sort_values("shap_value_eur", key=abs, ascending=False)
+    local.to_csv(output_dir / "shap_local.csv", index=False)
+    _plot_importance(importance, Figure(figsize=(9, 6)), output_dir / "shap_global.png")
 
     metadata = {
-        "selected_model": artifact.get("selected_model"),
-        "feature_set": artifact.get("feature_set"),
-        "selected_feature_count": len(feature_names),
-        "explained_returning_purchases": int(len(sample)),
-        "local_purchase_id": int(eligible_ids.iloc[int(sample_positions[local_position])]),
-        "local_predicted_spend_eur": local_prediction,
-        "local_shap_base_value_eur": local_base,
-        "lime_status": lime_status,
+        "selected_model": artifact["selected_model"], "stage": artifact["stage"],
+        "model_sha256": sha256(model_path.read_bytes()).hexdigest(),
+        "feature_set": artifact["feature_set"], "selected_feature_count": len(names),
+        "sample_size": len(ids), "background_size": len(background), "seed": random_state,
+        "shap_explainer": type(explainer).__name__,
+        "local_purchase_id": ids[0], "local_predicted_spend_eur": delivered[0],
+        "local_raw_spend_eur": raw_pred[0], "local_shap_base_value_eur": base[0],
+        "max_shap_error_eur": error.max(),
     }
-    pd.Series(metadata, name="value").to_csv(output_dir / "explanation_metadata.csv", header=True)
-    print(f"Regression explanations saved to {output_dir}")
-    print(metadata)
-    return global_summary, local_summary, metadata
+    pd.Series(metadata, name="value").to_csv(output_dir / "explanation_metadata.csv")
+    print(f"Verified SHAP for {len(ids)} purchases in {output_dir}")
+    return importance, local, metadata
 
 
-def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path("config_regression.yaml"))
-    parser.add_argument("--model", type=Path, help="Override the saved regression model path.")
-    parser.add_argument("--output-dir", type=Path, help="Override the explanation output directory.")
-    parser.add_argument("--max-rows", type=int, default=150)
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
-
-    explain_saved_regression_model(
-        config_path=args.config,
-        model_path=args.model,
-        output_dir=args.output_dir,
-        max_rows=args.max_rows,
-        random_state=args.seed,
-    )
-
-
-if __name__ == "__main__":
-    main()
+def _plot_importance(importance, figure, path):
+    axes = figure.subplots()
+    rows = importance.head(12).iloc[::-1]
+    axes.barh(rows.feature, rows.mean_absolute_shap_eur, color="#14766a")
+    axes.set_xlabel("Mean absolute SHAP contribution (€)")
+    axes.set_title("90-day conditional spend • global importance")
+    figure.tight_layout()
+    figure.savefig(path, dpi=160)
