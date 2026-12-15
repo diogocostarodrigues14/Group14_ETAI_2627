@@ -237,6 +237,13 @@ preprocessing:
     values_when_new_customer:
       days_since_previous_purchase: -1
       prior_mean_gap_days: -1
+    # Com 1 compra anterior não há intervalos entre compras anteriores -> -1 (como o desvio).
+    single_purchase_flag_column: single_purchase_flag
+    values_when_single_purchase:
+      prior_mean_gap_days: -1
+  # Antes de imputar, calcula o que é dedutível da própria linha (ver DeducaoExata):
+  # média = total / nº compras; dias desde a última e intervalo médio pela antiguidade.
+  exact_deduction: true
   # Learned on each training fold only; real NaNs still use the imputers below.
   percentile_cap:
     quantile: 0.99

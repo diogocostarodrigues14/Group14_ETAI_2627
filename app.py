@@ -476,7 +476,10 @@ with aba_thr:
     st.caption(
         "Usa as previsões out-of-fold da CV temporal (cada compra prevista por um modelo que só viu anos "
         "anteriores), com os parâmetros finais fixos, por isso é ligeiramente otimista. "
-        "O threshold é o da barra lateral."
+        "O threshold é o da barra lateral. "
+        f"O threshold do modelo ({threshold_modelo}) foi escolhido no tuning, nas previsões da CV aninhada, "
+        "e não otimizado com o modelo já treinado em todos os dados, para ser mais honesto. "
+        "Por isso o pico deste gráfico pode não coincidir exatamente com ele."
     )
     oof = oof_pronto("oof_thr")
     if oof is not None:
