@@ -118,7 +118,7 @@ def main(argv=None):
     pipeline = fit_and_save(config, X, y, folder, name, stage, args.trials,
                             saved=saved, model_path=model_path)
     explain_if_enabled(config, args.config, model_path,
-                       folder / "shap" if separate else root / config["shap"]["output_dir"])
+                       folder / "shap" if separate else root / config["explain"]["output_dir"])
     if args.command == "train":
         return
     submission = None

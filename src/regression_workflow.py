@@ -110,10 +110,12 @@ def save_predictions(config, pipeline, raw, output, *, supplied=None, combined_p
 
 
 def explain_if_enabled(config, config_path, model_path, output_dir):
-    settings = config["shap"]
+    settings = config["explain"]
     if settings["enabled"]:
         explain_saved_regression_model(
-            config_path, model_path, output_dir, settings["max_rows"], settings["random_state"],
+            config_path, model_path, output_dir,
+            settings["n_rows"], settings["n_background"], settings["random_state"],
+            settings.get("ids") or None,
         )
 
 
@@ -138,7 +140,7 @@ def save_report(config, folder, run, scores, metadata, removed, submission=None)
         f"labelled returners: {metadata['regression_fit_rows']}",
         f"Label maturity cutoff (exclusive): {metadata['label_maturity_cutoff']}",
         f"Tuning: {'on' if tuned else 'off'} | trials per search: {metadata['n_trials']}",
-        f"SHAP: {'on' if config['shap']['enabled'] else 'off'}",
+        f"SHAP: {'on' if config['explain']['enabled'] else 'off'}",
         f"Final parameters: {metadata['best_params']}",
         f"Feature selection votes: {metadata['min_votes']}",
         f"Median baseline MAE: {floor:.2f}",

@@ -154,7 +154,7 @@ def load_regression_config(path: Path) -> dict:
     name = task["model"]["type"]
     if name not in REGRESSORS or name not in task["model"]["params"]:
         raise ValueError(f"Configure a supported model and its parameters for {name}.")
-    for section in ("feature_selection", "tuning", "shap"):
+    for section in ("feature_selection", "tuning", "explain"):
         if not isinstance(task[section]["enabled"], bool):
             raise ValueError(f"{section}.enabled must be true or false.")
     if settings["feature_set"] != DEFAULT_FEATURE_SET or len(prep["numeric_features"]) != 29:

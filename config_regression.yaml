@@ -21,14 +21,16 @@ regression:
   feature_set: group_numeric_29   # shared numeric features except the binary repurchase rate
   model_path: models/regression.joblib
   results_dir: results/regression
-  runs_dir: results/regression_runs
-  combined_path: results/combined_predictions.csv
+  runs_dir: results/regression/runs
+  combined_path: results/combined/combined_predictions.csv
 
-shap:
-  enabled: false
-  max_rows: 150
+explain:                 # SHAP (src/regression_explainability.py); corre no fim do regression_main
+  enabled: true
+  n_rows: 300            # compras com recompra do treino explicadas (gráfico global)
+  n_background: 80       # compras que definem a "compra média" do SHAP
   random_state: 42
-  output_dir: results/explainability/regression
+  ids: []                # compras do test (marcadas 1) a explicar; vazio = gasto previsto mais baixo e mais alto
+  output_dir: results/regression/explainability
 
 feature_selection:
   enabled: true

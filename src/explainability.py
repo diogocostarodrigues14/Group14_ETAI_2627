@@ -8,7 +8,7 @@ probabilidade mais baixa e a com a mais alta.
 Corre no fim do main (main_teste2.py) com o modelo acabado de treinar, ou
 sozinho sobre o modelo guardado:
     python -m src.explainability
-Resultados em results/explainability/classificacao/.
+Resultados em results/classification/explainability/.
 """
 import os
 
@@ -110,7 +110,6 @@ def explain_rows(pipeline, X_background, rows: pd.DataFrame, threshold: float, c
     labels = labels or {}
 
     report = "\nSHAP local (probabilidade de voltar a comprar em 90 dias)\n"
-    contributions_all = []
     for i, row_id in enumerate(rows.index):
         person = explanation[i]
         person.display_data = shown.iloc[i].to_numpy(dtype=object)
@@ -123,16 +122,11 @@ def explain_rows(pipeline, X_background, rows: pd.DataFrame, threshold: float, c
         plt.close("all")
 
         contributions = pd.Series(person.values, index=person.feature_names)
-        contributions_all.append(pd.DataFrame({
-            "ID": row_id, "feature": contributions.index, "valor": shown.iloc[i].values,
-            "shap": contributions.values,
-        }))
         top = contributions.reindex(contributions.abs().sort_values(ascending=False).index)[:5]
         report += (f"\nCompra {row_id}{label}: probabilidade {probabilities[i]:.3f} -> previsão {prediction}\n"
                    f"  base {float(person.base_values):.3f} + contribuições = probabilidade\n"
                    + "".join(f"    {name:<40s} = {str(shown.iloc[i][name]):<10s} {value:+.3f}\n"
                              for name, value in top.items()))
-    pd.concat(contributions_all).to_csv(os.path.join(out_dir, "shap_local.csv"), index=False)
     return report + f"\nGráficos: {out_dir} (shap_waterfall_<ID>.png)\n"
 
 
@@ -141,9 +135,9 @@ def explain_model(pipeline, X_dev, df_test, threshold: float, config: dict,
     """Tudo junto: SHAP global + as compras do test que se querem explicar
     (explain.ids no config; vazio = a de probabilidade mais baixa e a mais alta).
     Guarda os ficheiros numa pasta por modelo e run
-    (results/explainability/classificacao/<modelo>_<run>/) e devolve o relatório em texto."""
+    (results/classification/explainability/<modelo>_<run>/) e devolve o relatório em texto."""
     out_dir = os.path.join(config.get("output", {}).get("results_dir", "results"),
-                           "explainability", "classificacao", f"{model_type}_{run}")
+                           "explainability", f"{model_type}_{run}")
     report = explain_global(pipeline, X_dev, config, out_dir)
 
     id_col = config["diagnostics"].get("id_column", "ID")
@@ -155,9 +149,6 @@ def explain_model(pipeline, X_dev, df_test, threshold: float, config: dict,
     labels = {probabilities.idxmin(): "prevê pouco", probabilities.idxmax(): "prevê muito"}
     ids = config.get("explain", {}).get("ids") or list(labels)
     report += explain_rows(pipeline, X_dev, X_test.loc[ids], threshold, config, out_dir, labels)
-
-    with open(os.path.join(out_dir, "explicacoes.txt"), "w", encoding="utf-8") as f:
-        f.write(report)
     return report
 
 

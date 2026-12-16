@@ -122,7 +122,7 @@ def test_spend_votes_ignore_unlabelled_rows():
 def test_default_and_explicit_estimator(config):
     default = build_regression_pipeline(config)
     assert not config["tuning"]["enabled"]
-    assert not config["shap"]["enabled"]
+    assert not config["explain"]["enabled"]
     assert config["model"]["type"] == "random_forest"
     assert default["model"].estimator.n_estimators == 135
     assert isinstance(default["model"].estimator, RandomForestRegressor)
@@ -302,8 +302,7 @@ def test_trials_and_other_models_have_separate_run_directories(config, tmp_path)
     runs = [new_run(config, label) for label in ["ridge_default", "random_forest_tuned", "ridge_default"]]
     assert len(set(runs)) == 3
     for folder in runs:
-        assert folder.is_relative_to(tmp_path / "results/regression_runs")
-        assert not folder.is_relative_to(tmp_path / config["regression"]["results_dir"])
+        assert folder.is_relative_to(tmp_path / "results/regression/runs")
 
 
 def test_prediction_cannot_replace_release(config):
@@ -339,7 +338,7 @@ def test_shap_requires_explicit_opt_in(config, tmp_path, monkeypatch):
     monkeypatch.setattr(workflow, "explain_saved_regression_model", lambda *args: calls.append(args))
     workflow.explain_if_enabled(config, "cfg", "fit", tmp_path)
     assert not calls
-    config["shap"]["enabled"] = True
+    config["explain"]["enabled"] = True
     workflow.explain_if_enabled(config, "cfg", "fit", tmp_path)
     assert calls == [("cfg", "fit", tmp_path, 150, 42)]
 

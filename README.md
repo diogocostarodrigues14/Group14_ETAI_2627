@@ -1,37 +1,68 @@
-# ETAI Final Project
+# ETAI Final Project – 90-day repurchase and spend
 
-A partir de cada compra, o classificador estima se o cliente volta a comprar nos próximos 90 dias. Se a previsão for positiva, o regressor estima quanto o cliente gastará nesse período. A compra atual fica fora do montante previsto.
+For every purchase, the project answers two questions:
 
-## Executar o projeto
+1. **Classification** – will the customer buy again within the next 90 days (`repeat_purchase_90d`)?
+2. **Regression** – if the classifier says yes, how much will the customer spend in those 90 days (`spend_next_90d`)? The current purchase is not included in that amount.
 
-Usa Python 3.12 a partir da raiz do projeto. Com uv, instala as dependências com `uv sync --locked` e usa `uv run --locked python` nos comandos abaixo. Com o ambiente virtual ativo, basta usar `python`.
+Both tasks share the same data cleaning, imputation and temporal validation. The regression only runs for purchases the classifier predicts as 1.
 
-| Comando | Resultado |
+## 1. Setup (Mac and Windows)
+
+The project uses **Python 3.12**. All commands are run from the project root folder.
+
+### Option A – with uv (recommended)
+
+[uv](https://docs.astral.sh/uv/) installs the exact package versions from `uv.lock`.
+
+| | Mac (Terminal) | Windows (PowerShell) |
+|---|---|---|
+| Install uv (once) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| Install the packages | `uv sync --locked` | `uv sync --locked` |
+| Run a script | `uv run python main.py` | `uv run python main.py` |
+
+With uv, put `uv run` in front of every command in this README (for example `uv run streamlit run app.py`).
+
+### Option B – with pip and a virtual environment
+
+| | Mac (Terminal) | Windows (PowerShell) |
+|---|---|---|
+| Create the environment | `python3.12 -m venv .venv` | `py -3.12 -m venv .venv` |
+| Activate it | `source .venv/bin/activate` | `.venv\Scripts\Activate.ps1` |
+| Install the packages | `pip install -r requirements.txt` | `pip install -r requirements.txt` |
+
+With the environment active, the commands below work as written (`python ...`, `streamlit ...`).
+
+## 2. How to run
+
+| Command | What it does |
 |---|---|
-| `python main.py` | Valida e treina os dois modelos, guarda-os e produz os CSVs. Não executa Optuna. |
-| `python main.py predict` | Usa os dois modelos guardados e gera previsões sem os treinar. |
-| `python main.py predict --input compras.csv` | Prevê para outro ficheiro com as colunas de `data/raw/test.csv`. |
-| `python main_teste2.py` | Executa a classificação de forma independente. |
-| `python regression_main.py` | Valida e treina a regressão. Usa o classificador guardado para gerar as previsões condicionais. |
-| `python -m pytest -q` | Executa os testes. |
+| `python main.py` | **Final pipeline.** Trains the classifier and the spend model with the fixed parameters in the config files (no tuning), saves both models and writes all prediction files. |
+| `python main.py predict` | Uses the two saved models to predict `data/raw/test.csv` without retraining. |
+| `python main.py predict --input purchases.csv` | Same, for another file with the columns of `data/raw/test.csv`. |
+| `python main_teste2.py` | Classification only. With `tuning.enabled: true` in `config.yaml` it runs the nested tuning used to choose the model (section 4). |
+| `python regression_main.py` | Regression only (validation, final fit, spend predictions). Needs the saved classifier for the conditional predictions. |
+| `streamlit run app.py` | Interactive app (opens at http://localhost:8501): predictions, predicted spend, customer history, seasonality, SHAP explanations and threshold analysis. Run `python main.py` first. |
+| `python -m pytest tests -q` | Unit tests. |
 
-Se as pastas `models/` e `results/` estiverem vazias, começa por `python main.py`.
+The `models/` and `results/` folders are created automatically and are not stored in the repository: `python main.py` rebuilds them in a few minutes.
 
-## Modelos entregues
+## 3. Outputs
 
-| Tarefa | Modelo | Configuração | Ficheiro |
-|---|---|---|---|
-| Classificação | HistGradientBoosting com limiar de 0,45 | [config.yaml](config.yaml) | [model.joblib](models/model.joblib) |
-| Regressão | Random Forest com 135 árvores e seis variáveis selecionadas | [config_regression.yaml](config_regression.yaml) | [regression.joblib](models/regression.joblib) |
-
-A regressão reutiliza os hiperparâmetros escolhidos na pesquisa final de 30 ensaios. O tuning e o SHAP da regressão estão desligados por defeito. O [guia de regressão](docs/REGRESSION_GUIDE.md) explica como ativá-los e interpretar os resultados.
-
-## Ficheiros de previsão
-
-| Ficheiro | Conteúdo nesta entrega |
+| File | Content |
 |---|---|
-| `results/submission_<modelo>_<execução>.csv` | 986 decisões de classificação, com as colunas do [exemplo de submissão](data/raw/sample_submission.csv). |
-| `results/regression/submission_<modelo>_<execução>.csv` | 713 estimativas de despesa em euros, identificadas por `ID`. |
-| [combined_predictions.csv](results/combined_predictions.csv) | Todas as 986 compras pela ordem da entrada. A despesa fica em branco nas 273 decisões negativas. |
+| `results/classification/submission_<model>_<run>.csv` | **Kaggle submission**: `ID`, `repeat_purchase_90d` for the 986 test purchases. |
+| `results/classification/run_<run>.txt` | Full report: yearly CV scores, threshold table, tuning report and SHAP summary. |
+| `results/classification/runs.csv` | One line per run, to compare runs side by side. |
+| `results/classification/explainability/<model>_<run>/` | SHAP bar, beeswarm and two waterfall plots, plus `shap_global.csv`. |
+| `results/regression/` | Spend predictions (`ID`, `spend_next_90d`) for the purchases predicted as 1, report, yearly scores, selected features and SHAP plots (`explainability/`). |
+| `results/combined/combined_predictions.csv` | All test purchases with the repurchase decision and, when it is 1, the predicted spend. |
+| `models/model.joblib`, `models/regression.joblib` | The trained classifier (with its threshold) and spend model. |
 
-Os resultados de validação da regressão estão no [histórico de execuções](results/regression/runs.csv) e na [tabela anual](results/regression/yearly_results.csv). Os notebooks mostram as [experiências de seleção](notebooks/01_regression_experiments.ipynb) e a [verificação do modelo entregue](notebooks/02_regression_final.ipynb).
+## 4. Configuration
+
+| File | Content |
+|---|---|
+| [config.yaml](config.yaml) | Data paths, cleaning rules, imputation, features, model and parameters, threshold, tuning, temporal CV and SHAP settings. The preprocessing sections are shared by both tasks. |
+| [config_regression.yaml](config_regression.yaml) | Spend model, its parameters, feature selection, tuning and SHAP settings. |
+| [requirements.txt](requirements.txt), [pyproject.toml](pyproject.toml), [uv.lock](uv.lock) | Package requirements (pip and uv). |
