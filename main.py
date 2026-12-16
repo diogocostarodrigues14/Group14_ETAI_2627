@@ -34,7 +34,7 @@ def main(argv=None):
             shared = Path(work) / "config.yaml"
             shared.write_text(yaml.safe_dump(classification, allow_unicode=True), encoding="utf-8")
         print("Classification | tuning off", flush=True)
-        subprocess.run([sys.executable, str(root / "main_teste2.py"), str(shared)], cwd=root, check=True)
+        subprocess.run([sys.executable, str(root / "classification_main.py"), str(shared)], cwd=root, check=True)
     print("Conditional spend | tuning off", flush=True)
     regression_main.main(["run", "--config", str(args.config), "--no-tuning"])
 

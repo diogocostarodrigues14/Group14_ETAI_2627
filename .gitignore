@@ -8,7 +8,10 @@ wheels/
 # Virtual environments
 .venv
 .pytest_cache/
-
+tests/
 # Generated results and trained models
 results/
-models/
+models/*
+# Modelos finais entregues (permitem prever sem treinar): classificador e regressão
+!models/model.joblib
+!models/regression.joblib

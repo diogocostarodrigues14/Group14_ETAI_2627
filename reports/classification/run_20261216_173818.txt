@@ -1,0 +1,153 @@
+Run: 20261216_173818
+Model: adaboost  params={'random_state': 42, 'estimator__max_depth': 1, 'n_estimators': 235, 'learning_rate': 0.26970807556090726}
+Preprocessing: encoder=onehot  scaler=robust  numeric imputer=median
+Upper percentile cap: q=0.99  columns=['prior_mean_purchase_value', 'spend_365d', 'prior_max_purchase_value', 'prior_total_spend']
+CV: yearly expanding window  date_column=purchase_date  initial_train_years=4  gap_days=90
+  validation years: [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']  selection metric: f1
+Feature selection: VoteSelector, min_votes=1 (final, from tuning)
+Tuning: Optuna, 30 trials, nested yearly CV (inner initial_train_years=2; fold count varies by outer period)  random_state=42
+External test file: data/raw/test.csv  (predictions only; not used for model selection)
+============================================================
+
+Model artifact: models\pipeline_adaboost_20261216_173818.joblib
+
+Latest-model path: models/model.joblib
+
+Rows removed as mostly empty: 65
+
+Complete-year f1 at the inner threshold (honest): 0.746 ± 0.021 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+
+Partial year 2025 f1 at the inner threshold (honest): 0.815 (n=78)
+
+Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.746 ± 0.021   (partial 2025: 0.815, n=78)
+  precision          0.724 ± 0.047   (partial 2025: 0.746, n=78)
+  recall             0.776 ± 0.057   (partial 2025: 0.898, n=78)
+  accuracy           0.709 ± 0.025   (partial 2025: 0.744, n=78)
+  roc_auc            0.785 ± 0.028   (partial 2025: 0.816, n=78)
+  average_precision  0.837 ± 0.021   (partial 2025: 0.886, n=78)
+
+Best on the inner folds, per validation year (threshold + hyperparameters used):
+
+ validation_year  threshold  validation F1  max_depth  n_estimators  learning_rate  min_votes
+            2019        0.6         0.7287          1            93        0.03618          3
+            2020      0.475         0.7347          3           106         0.0731          1
+            2021      0.475         0.7564          3           349         0.2911          2
+            2022      0.475         0.7326          1           210           0.26          2
+            2023      0.475         0.7421          1           210           0.26          2
+            2024      0.425         0.7832          2           255        0.03003          1
+            2025      0.475         0.8148          1           235         0.2697          1
+
+Yearly scores at the threshold used:
+
+ validation_year   n  threshold  train F1  validation F1  gap train-val  gap tuning-val  precision  recall  accuracy  roc_auc  average_precision
+            2019 646      0.600     0.650          0.729         -0.078           0.041      0.794   0.674     0.738    0.797              0.825
+            2020 670      0.475     0.754          0.735          0.020           0.024      0.703   0.769     0.670    0.731              0.822
+            2021 782      0.475     0.761          0.756          0.004          -0.009      0.723   0.793     0.720    0.808              0.851
+            2022 628      0.475     0.740          0.733          0.008           0.026      0.653   0.834     0.707    0.795              0.808
+            2023 767      0.475     0.735          0.742         -0.007           0.013      0.721   0.765     0.691    0.778              0.854
+            2024 757      0.425     0.738          0.783         -0.045          -0.031      0.749   0.820     0.727    0.802              0.860
+            2025  78      0.475     0.737          0.815         -0.078          -0.063      0.746   0.898     0.744    0.816              0.886
+
+Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
+  honest F1 with the inner threshold, complete years = 0.746 ± 0.021
+  partial year 2025                               = 0.815
+  train-validation gap at the threshold              = -0.016
+  optimism (inner F1 - outer F1)                     = +0.011
+  final threshold (inner folds of the final tuning, all years) = 0.475 (score used to rank the trials: 0.756; not the model's score)
+
+Threshold chosen on the inner folds of the final tuning: 0.475
+
+Submission file: results/classification\submission_adaboost_20261216_173818.csv
+
+
+SHAP global: média |SHAP| = variação média da probabilidade de voltar a comprar, em 300 compras do treino
+purchase_count_365d                      0.0621
+customer_repurchase_rate_90d             0.0242
+Total Desc_ Linha                        0.0132
+spend_365d                               0.0129
+purchase_count_90d                       0.0112
+spend_90d                                0.0080
+zone_transport_method                    0.0047
+salesperson_VLOOKUP Master 4             0.0039
+prior_purchase_count                     0.0015
+Total a Pagar                            0.0000
+prior_std_purchase_value                 0.0000
+prior_mean_purchase_value                0.0000
+prior_total_spend                        0.0000
+customer_tenure_days                     0.0000
+N_ Detalhes                              0.0000
+days_since_previous_purchase             0.0000
+Custo                                    0.0000
+prior_min_purchase_value                 0.0000
+spend_recent_share_90d                   0.0000
+purchase_rate_recent_vs_older_log_diff   0.0000
+recency_to_mean_gap_ratio                0.0000
+prior_std_gap_days                       0.0000
+prior_max_purchase_value                 0.0000
+prior_mean_gap_days                      0.0000
+purchase_month                           0.0000
+transport_method                         0.0000
+Gráficos: results/classification\explainability\adaboost_20261216_173818 (shap_bar.png, shap_beeswarm.png)
+
+SHAP local (probabilidade de voltar a comprar em 90 dias)
+
+Compra 10003899 (prevê pouco): probabilidade 0.403 -> previsão 0
+  base 0.551 + contribuições = probabilidade
+    purchase_count_365d                      = 2.0        -0.059
+    customer_repurchase_rate_90d             = 0.39       -0.026
+    spend_365d                               = 1539.45    -0.016
+    Total Desc_ Linha                        = 0.0        -0.015
+    spend_90d                                = 0.0        -0.011
+
+Compra 10003478 (prevê muito): probabilidade 0.867 -> previsão 1
+  base 0.551 + contribuições = probabilidade
+    purchase_count_365d                      = 25.0       +0.213
+    purchase_count_90d                       = 12.0       +0.029
+    customer_repurchase_rate_90d             = 0.88       +0.028
+    Total Desc_ Linha                        = 265.63     +0.015
+    spend_365d                               = 9172.29    +0.013
+
+Gráficos: results/classification\explainability\adaboost_20261216_173818 (shap_waterfall_<ID>.png)
+
+
+Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)
+Best hyperparameters: {'model__estimator__max_depth': 1, 'model__n_estimators': 235, 'model__learning_rate': 0.26970807556090726, 'select__min_votes': 1}
+Best mean CV score:   0.756  (score used to rank the trials and pick the winner -- the best of all trials, so optimistic; not the model's score)
+
+Top 5 trials:
+ trial  mean f1  model__estimator__max_depth  model__learning_rate  model__n_estimators  select__min_votes   std  threshold
+    22    0.756                            1                 0.270                  235                  1 0.027      0.475
+    11    0.756                            2                 0.023                  212                  2 0.031      0.425
+    16    0.755                            1                 0.190                  148                  1 0.031      0.450
+    23    0.755                            1                 0.229                  105                  1 0.030      0.450
+    20    0.754                            1                 0.276                  232                  1 0.026      0.475
+
+Features kept: 26 of 81
+numeric__Total a Pagar
+numeric__Total Desc_ Linha
+numeric__Custo
+numeric__N_ Detalhes
+numeric__days_since_previous_purchase
+numeric__customer_tenure_days
+numeric__prior_purchase_count
+numeric__prior_total_spend
+numeric__prior_mean_purchase_value
+numeric__prior_std_purchase_value
+numeric__prior_min_purchase_value
+numeric__prior_max_purchase_value
+numeric__prior_mean_gap_days
+numeric__prior_std_gap_days
+numeric__recency_to_mean_gap_ratio
+numeric__purchase_rate_recent_vs_older_log_diff
+numeric__spend_recent_share_90d
+numeric__purchase_count_90d
+numeric__purchase_count_365d
+numeric__spend_90d
+numeric__spend_365d
+numeric__purchase_month
+numeric__customer_repurchase_rate_90d
+categorical_onehot__salesperson_VLOOKUP Master 4
+categorical_target__transport_method
+categorical_target__zone_transport_method

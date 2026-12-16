@@ -96,6 +96,12 @@ def yearly_score_summary(fold_scores, metric, partial_year=None):
     }
 
 
+THRESHOLDS = [
+    0.30, 0.35, 0.40, 0.425, 0.45, 0.475,
+    0.50, 0.525, 0.55, 0.575, 0.60,
+]
+
+
 def threshold_scores_by_year(
     y_true,
     probabilities,
@@ -103,10 +109,7 @@ def threshold_scores_by_year(
     thresholds=None,
 ):
     if thresholds is None:
-        thresholds = [
-            0.30, 0.35, 0.40, 0.425, 0.45, 0.475,
-            0.50, 0.525, 0.55, 0.575, 0.60,
-        ]
+        thresholds = THRESHOLDS
 
     y = np.asarray(y_true)
     proba = np.asarray(probabilities, dtype=float)

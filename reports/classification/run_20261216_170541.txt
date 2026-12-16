@@ -1,0 +1,153 @@
+Run: 20261216_170541
+Model: logistic_regression  params={'penalty': 'l2', 'solver': 'lbfgs', 'max_iter': 3000, 'C': 0.05259459786750295}
+Preprocessing: encoder=onehot  scaler=robust  numeric imputer=median
+Upper percentile cap: q=0.99  columns=['prior_mean_purchase_value', 'spend_365d', 'prior_max_purchase_value', 'prior_total_spend']
+CV: yearly expanding window  date_column=purchase_date  initial_train_years=4  gap_days=90
+  validation years: [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']  selection metric: f1
+Feature selection: VoteSelector, min_votes=1 (final, from tuning)
+Tuning: Optuna, 30 trials, nested yearly CV (inner initial_train_years=2; fold count varies by outer period)  random_state=42
+External test file: data/raw/test.csv  (predictions only; not used for model selection)
+============================================================
+
+Model artifact: models\pipeline_logistic_regression_20261216_170541.joblib
+
+Latest-model path: models/model.joblib
+
+Rows removed as mostly empty: 65
+
+Complete-year f1 at the inner threshold (honest): 0.748 ± 0.023 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+
+Partial year 2025 f1 at the inner threshold (honest): 0.826 (n=78)
+
+Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.748 ± 0.023   (partial 2025: 0.826, n=78)
+  precision          0.703 ± 0.040   (partial 2025: 0.750, n=78)
+  recall             0.802 ± 0.044   (partial 2025: 0.918, n=78)
+  accuracy           0.702 ± 0.019   (partial 2025: 0.756, n=78)
+  roc_auc            0.788 ± 0.032   (partial 2025: 0.806, n=78)
+  average_precision  0.842 ± 0.020   (partial 2025: 0.877, n=78)
+
+Best on the inner folds, per validation year (threshold + hyperparameters used):
+
+ validation_year  threshold  validation F1       C  min_votes
+            2019      0.425         0.7494   1.934          1
+            2020       0.45         0.7366 0.03905          1
+            2021      0.475         0.7401 0.02132          1
+            2022       0.45         0.7187 0.03905          1
+            2023       0.45         0.7549 0.03905          1
+            2024      0.425         0.7881 0.02871          1
+            2025      0.425         0.8257 0.05259          1
+
+Yearly scores at the threshold used:
+
+ validation_year   n  threshold  train F1  validation F1  gap train-val  gap tuning-val  precision  recall  accuracy  roc_auc  average_precision
+            2019 646      0.425     0.764          0.749          0.015           0.023      0.664   0.861     0.700    0.811              0.850
+            2020 670      0.450     0.750          0.737          0.014           0.028      0.701   0.776     0.670    0.727              0.819
+            2021 782      0.475     0.738          0.740         -0.002           0.012      0.737   0.744     0.714    0.806              0.852
+            2022 628      0.450     0.749          0.719          0.030           0.037      0.647   0.808     0.696    0.801              0.814
+            2023 767      0.450     0.743          0.755         -0.012          -0.004      0.731   0.780     0.705    0.783              0.856
+            2024 757      0.425     0.747          0.788         -0.041          -0.038      0.739   0.844     0.727    0.802              0.859
+            2025  78      0.425     0.755          0.826         -0.070          -0.072      0.750   0.918     0.756    0.806              0.877
+
+Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
+  honest F1 with the inner threshold, complete years = 0.748 ± 0.023
+  partial year 2025                               = 0.826
+  train-validation gap at the threshold              = +0.001
+  optimism (inner F1 - outer F1)                     = +0.010
+  final threshold (inner folds of the final tuning, all years) = 0.425 (score used to rank the trials: 0.757; not the model's score)
+
+Threshold chosen on the inner folds of the final tuning: 0.425
+
+Submission file: results/classification\submission_logistic_regression_20261216_170541.csv
+
+
+SHAP global: média |SHAP| = variação média da probabilidade de voltar a comprar, em 300 compras do treino
+purchase_count_365d                      0.0748
+purchase_count_90d                       0.0604
+Total Desc_ Linha                        0.0393
+prior_purchase_count                     0.0306
+prior_mean_purchase_value                0.0301
+Total a Pagar                            0.0287
+spend_365d                               0.0282
+salesperson_VLOOKUP Master 4             0.0250
+prior_total_spend                        0.0229
+Custo                                    0.0206
+prior_max_purchase_value                 0.0205
+spend_90d                                0.0186
+spend_recent_share_90d                   0.0143
+customer_repurchase_rate_90d             0.0138
+customer_tenure_days                     0.0132
+days_since_previous_purchase             0.0131
+purchase_rate_recent_vs_older_log_diff   0.0113
+prior_std_purchase_value                 0.0099
+transport_method                         0.0074
+prior_std_gap_days                       0.0073
+zone_transport_method                    0.0072
+prior_mean_gap_days                      0.0060
+N_ Detalhes                              0.0035
+recency_to_mean_gap_ratio                0.0028
+purchase_month                           0.0019
+prior_min_purchase_value                 0.0016
+Gráficos: results/classification\explainability\logistic_regression_20261216_170541 (shap_bar.png, shap_beeswarm.png)
+
+SHAP local (probabilidade de voltar a comprar em 90 dias)
+
+Compra 10003116 (prevê pouco): probabilidade 0.042 -> previsão 0
+  base 0.575 + contribuições = probabilidade
+    prior_std_gap_days                       = 2513.06    -0.243
+    prior_mean_gap_days                      = 1847.0     -0.150
+    purchase_count_365d                      = 1.0        -0.079
+    purchase_count_90d                       = 1.0        -0.036
+    customer_tenure_days                     = 3757.0     -0.035
+
+Compra 10005172 (prevê muito): probabilidade 1.000 -> previsão 1
+  base 0.575 + contribuições = probabilidade
+    purchase_count_365d                      = 34.0       +0.201
+    prior_purchase_count                     = 222.0      +0.151
+    purchase_count_90d                       = 11.0       +0.032
+    purchase_rate_recent_vs_older_log_diff   = 0.03       -0.018
+    prior_max_purchase_value                 = 5475.14    +0.014
+
+Gráficos: results/classification\explainability\logistic_regression_20261216_170541 (shap_waterfall_<ID>.png)
+
+
+Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)
+Best hyperparameters: {'model__C': 0.05259459786750295, 'select__min_votes': 1}
+Best mean CV score:   0.757  (score used to rank the trials and pick the winner -- the best of all trials, so optimistic; not the model's score)
+
+Top 5 trials:
+ trial  mean f1  model__C  select__min_votes   std  threshold
+    25    0.757     0.053                  1 0.031      0.425
+    23    0.757     0.035                  1 0.032      0.425
+     9    0.757     0.039                  1 0.033      0.425
+    17    0.757     0.030                  1 0.032      0.425
+    22    0.756     0.024                  1 0.032      0.425
+
+Features kept: 26 of 81
+numeric__Total a Pagar
+numeric__Total Desc_ Linha
+numeric__Custo
+numeric__N_ Detalhes
+numeric__days_since_previous_purchase
+numeric__customer_tenure_days
+numeric__prior_purchase_count
+numeric__prior_total_spend
+numeric__prior_mean_purchase_value
+numeric__prior_std_purchase_value
+numeric__prior_min_purchase_value
+numeric__prior_max_purchase_value
+numeric__prior_mean_gap_days
+numeric__prior_std_gap_days
+numeric__recency_to_mean_gap_ratio
+numeric__purchase_rate_recent_vs_older_log_diff
+numeric__spend_recent_share_90d
+numeric__purchase_count_90d
+numeric__purchase_count_365d
+numeric__spend_90d
+numeric__spend_365d
+numeric__purchase_month
+numeric__customer_repurchase_rate_90d
+categorical_onehot__salesperson_VLOOKUP Master 4
+categorical_target__transport_method
+categorical_target__zone_transport_method

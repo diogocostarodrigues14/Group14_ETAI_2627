@@ -23,9 +23,9 @@ data:
 
 model:
   type: hist_gradient_boosting
+  # Modelo final: hiperparâmetros escolhidos pelo tuning (nested, 30 trials) na run 20261216_163900.
   params:
-    {max_iter: 129, learning_rate: 0.027094232438875925, max_leaf_nodes: 5, min_samples_leaf: 19, l2_regularization: 5.641958617626551, max_bins: 128, early_stopping: false, random_state: 42}
-    # Modelo final: hiperparâmetros escolhidos pelo tuning (Optuna, 30 trials) na run 20261213_173630.
+    {max_iter: 111, learning_rate: 0.03756321122206133, max_leaf_nodes: 3, min_samples_leaf: 29, l2_regularization: 3.3029856575305754, max_bins: 128, early_stopping: false, random_state: 42}
     
   # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
   
@@ -279,13 +279,19 @@ preprocessing:
 
 cv:
   scoring: "f1"
-  n_jobs: 1                                         # -1 = all CPU cores
+  n_jobs: -1                                         # -1 = all CPU cores
   metrics: ["accuracy", "balanced_accuracy", "precision", "recall", "f1", "fbeta_2", "roc_auc", "average_precision"]
   selection_metric: "f1"
 
 tuning:
- enabled: false # true = volta a correr o tuning (dá os params acima; demora mais)
- threshold: 0.45  # escolhido pelo tuning (run 20261213_173630); só é usado com enabled: false
+ enabled: false # true = volta a correr o tuning (nested CV; demora mais)
+ threshold: 0.425  # escolhido nos inner folds pelo tuning da run abaixo; só é usado com enabled: false
+ # ATENÇÃO: este threshold só vale para os params do bloco model (escolhidos juntos no tuning).
+ # Se mudares os params, volta a correr o tuning para escolher o threshold de novo.
+ # Com enabled: false não se faz CV (seria otimista: os parâmetros já viram esses anos).
+ # O relatório mostra a nota honesta da run de tuning de onde vieram os parâmetros:
+ final_run: "20261216_163900"   # relatório completo: reports/classification/run_20261216_163900.txt
+ honest_f1: "0.756 ± 0.028"  # média ± desvio 2019-2024, threshold escolhido no inner de cada ano
  n_trials: 30                                    # folds that score each candidate
  random_state: 42                                  # seeds the sampler and those folds
   # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
@@ -302,31 +308,32 @@ tuning:
       model__learning_rate_init: {type: float, low: 0.0001, high: 0.003, log: true}
       model__activation: {type: categorical, choices: ["relu", "tanh"]}
     random_forest:
-      model__max_depth: {type: int, low: 3, high: 12}
-      model__min_samples_leaf: {type: int, low: 20, high: 90, log: true}
-      model__max_features: {type: categorical, choices: ["sqrt", 0.3]}
+      model__max_depth: {type: int, low: 4, high: 16}
+      model__min_samples_leaf: {type: int, low: 15, high: 100, log: true}
+      model__max_features: {type: float, low: 0.1, high: 0.4}
+      model__max_samples: {type: float, low: 0.5, high: 1.0}
     oblique_random_forest:
-      model__estimator__tree__max_depth: {type: int, low: 3, high: 9}
-      model__estimator__tree__min_samples_leaf: {type: int, low: 20, high: 100, log: true}
-      model__estimator__project__n_components: {type: int, low: 3, high: 5}
-      model__estimator__project__density: {type: categorical, choices: ["auto", 0.1, 0.3, 0.5]}
-      model__estimator__tree__max_features: {type: categorical, choices: ["sqrt", 1.0]}
+      model__estimator__tree__max_depth: {type: int, low: 3, high: 12}
+      model__estimator__tree__min_samples_leaf: {type: int, low: 10, high: 100, log: true}
+      model__estimator__tree__max_features: {type: categorical, choices: ["sqrt", 0.5, 1.0]}
+      model__estimator__project__n_components: {type: int, low: 4, high: 20}
+      model__max_samples: {type: float, low: 0.5, high: 1.0}
     adaboost:
       model__estimator__max_depth: {type: int, low: 1, high: 8}
       model__n_estimators: {type: int, low: 25, high: 400, log: true}
       model__learning_rate: {type: float, low: 0.01, high: 1.0, log: true}
     gradient_boosting:
-      model__n_estimators: {type: int, low: 25, high: 500, log: true}
-      model__learning_rate: {type: float, low: 0.01, high: 0.5, log: true}
-      model__max_depth: {type: int, low: 1, high: 6}
-      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
-      model__subsample: {type: float, low: 0.5, high: 1.0}
+      model__n_estimators: {type: int, low: 100, high: 400, log: true}
+      model__learning_rate: {type: float, low: 0.02, high: 0.08, log: true}
+      model__max_depth: {type: int, low: 1, high: 3}
+      model__min_samples_leaf: {type: int, low: 15, high: 80, log: true}
+      model__subsample: {type: float, low: 0.6, high: 1.0}
     hist_gradient_boosting:
-      model__max_iter: {type: int, low: 100, high: 200, log: true}
-      model__learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
-      model__max_leaf_nodes: {type: int, low: 3, high: 31, log: true}
-      model__min_samples_leaf: {type: int, low: 10, high: 100, log: true}
-      model__l2_regularization: {type: float, low: 0.01, high: 10.0, log: true}
+      model__max_iter: {type: int, low: 110, high: 160, log: true}
+      model__learning_rate: {type: float, low: 0.02, high: 0.04, log: true}
+      model__max_leaf_nodes: {type: int, low: 3, high: 7, log: true}
+      model__min_samples_leaf: {type: int, low: 15, high: 40, log: true}
+      model__l2_regularization: {type: float, low: 2, high: 10.0, log: true}
     naive_bayes:
       model__var_smoothing: {type: float, low: 0.000000000001, high: 0.1, log: true}
     #xgboost:
@@ -339,17 +346,25 @@ tuning:
       #model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
       #model__reg_alpha: {type: float, low: 0.001, high: 10.0, log: true}
       #model__gamma: {type: float, low: 0.0, high: 5.0}
+    #xgboost:
+      #model__reg_lambda: {type: float, low: 0.3, high: 3.0, log: true}
+      #model__reg_alpha: {type: float, low: 0.01, high: 1.0, log: true}
+      #model__gamma: {type: float, low: 0.0, high: 3.0}
     xgboost:
-      model__reg_lambda: {type: float, low: 0.3, high: 3.0, log: true}
-      model__reg_alpha: {type: float, low: 0.01, high: 1.0, log: true}
-      model__gamma: {type: float, low: 0.0, high: 3.0}
+      model__n_estimators: {type: int, low: 100, high: 400, log: true}
+      model__learning_rate: {type: float, low: 0.02, high: 0.08, log: true}
+      model__max_depth: {type: int, low: 2, high: 4}
+      model__min_child_weight: {type: float, low: 1.0, high: 20.0, log: true}
+      model__subsample: {type: float, low: 0.6, high: 1.0}
+      model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+      model__reg_lambda: {type: float, low: 0.5, high: 10.0, log: true}
     svm:
       model__C: {type: float, low: 0.001, high: 100.0, log: true}
       model__kernel: {type: categorical, choices: ["rbf", "linear"]}
 
 feature_selection:
   enabled: true
-  min_votes: 2   # escolhido pelo tuning (run 20261213_173630)
+  min_votes: 2   # escolhido pelo tuning (run 20261216_163900)
   random_state: 42
   search_space: # tuned together with the model when tuning is on
     select__min_votes: {type: int, low: 1, high: 3}

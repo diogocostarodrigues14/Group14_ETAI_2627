@@ -5,7 +5,7 @@ beeswarm (em que sentido e para quem), sobre compras do treino.
 Local: SHAP waterfall de compras do test; por omissão a compra com a
 probabilidade mais baixa e a com a mais alta.
 
-Corre no fim do main (main_teste2.py) com o modelo acabado de treinar, ou
+Corre no fim do main (classification_main.py) com o modelo acabado de treinar, ou
 sozinho sobre o modelo guardado:
     python -m src.explainability
 Resultados em results/classification/explainability/.

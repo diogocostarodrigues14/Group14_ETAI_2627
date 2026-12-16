@@ -1,5 +1,5 @@
 # Paths, cleaning rules, feature engineering, imputation, transforms and
-# calendar windows come from the same config as main_teste2.py.
+# calendar windows come from the same config as classification_main.py.
 shared_config: config.yaml
 
 model:
@@ -25,7 +25,7 @@ regression:
   combined_path: results/combined/combined_predictions.csv
 
 explain:                 # SHAP (src/regression_explainability.py); corre no fim do regression_main
-  enabled: true
+  enabled: false
   n_rows: 300            # compras com recompra do treino explicadas (gráfico global)
   n_background: 80       # compras que definem a "compra média" do SHAP
   random_state: 42

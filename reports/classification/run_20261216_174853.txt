@@ -1,0 +1,153 @@
+Run: 20261216_174853
+Model: oblique_random_forest  params={'n_estimators': 250, 'random_state': 42, 'n_jobs': -1, 'estimator__tree__max_depth': 5, 'estimator__tree__min_samples_leaf': 11, 'estimator__tree__max_features': 1.0, 'estimator__project__n_components': 19, 'max_samples': 0.9591681549612484}
+Preprocessing: encoder=onehot  scaler=robust  numeric imputer=median
+Upper percentile cap: q=0.99  columns=['prior_mean_purchase_value', 'spend_365d', 'prior_max_purchase_value', 'prior_total_spend']
+CV: yearly expanding window  date_column=purchase_date  initial_train_years=4  gap_days=90
+  validation years: [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']  selection metric: f1
+Feature selection: VoteSelector, min_votes=1 (final, from tuning)
+Tuning: Optuna, 30 trials, nested yearly CV (inner initial_train_years=2; fold count varies by outer period)  random_state=42
+External test file: data/raw/test.csv  (predictions only; not used for model selection)
+============================================================
+
+Model artifact: models\pipeline_oblique_random_forest_20261216_174853.joblib
+
+Latest-model path: models/model.joblib
+
+Rows removed as mostly empty: 65
+
+Complete-year f1 at the inner threshold (honest): 0.751 ± 0.022 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+
+Partial year 2025 f1 at the inner threshold (honest): 0.832 (n=78)
+
+Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.751 ± 0.022   (partial 2025: 0.832, n=78)
+  precision          0.699 ± 0.047   (partial 2025: 0.734, n=78)
+  recall             0.815 ± 0.048   (partial 2025: 0.959, n=78)
+  accuracy           0.701 ± 0.019   (partial 2025: 0.756, n=78)
+  roc_auc            0.791 ± 0.029   (partial 2025: 0.816, n=78)
+  average_precision  0.845 ± 0.017   (partial 2025: 0.881, n=78)
+
+Best on the inner folds, per validation year (threshold + hyperparameters used):
+
+ validation_year  threshold  validation F1  max_depth  min_samples_leaf  max_features  n_components  max_samples  min_votes
+            2019        0.4         0.7497          6                10             1            12       0.9719          2
+            2020      0.475         0.7359         10                12             1            14        0.932          1
+            2021      0.475         0.7548          3                12           0.5            16       0.5307          2
+            2022       0.45         0.7184          6                38           0.5            11       0.5817          3
+            2023       0.45         0.7615          5                13             1            18       0.7451          1
+            2024       0.45         0.7835          7                19             1             9       0.8951          1
+            2025        0.4         0.8319         10                75           0.5            20       0.9231          2
+
+Yearly scores at the threshold used:
+
+ validation_year   n  threshold  train F1  validation F1  gap train-val  gap tuning-val  precision  recall  accuracy  roc_auc  average_precision
+            2019 646      0.400     0.811          0.750          0.062           0.021      0.646   0.893     0.689    0.818              0.857
+            2020 670      0.475     0.842          0.736          0.106           0.028      0.717   0.756     0.678    0.737              0.827
+            2021 782      0.475     0.740          0.755         -0.014          -0.002      0.732   0.779     0.723    0.811              0.855
+            2022 628      0.450     0.760          0.718          0.041           0.039      0.635   0.828     0.688    0.802              0.819
+            2023 767      0.450     0.761          0.761         -0.000          -0.007      0.728   0.798     0.709    0.786              0.859
+            2024 757      0.450     0.784          0.784          0.000          -0.031      0.739   0.833     0.723    0.794              0.854
+            2025  78      0.400     0.785          0.832         -0.047          -0.076      0.734   0.959     0.756    0.816              0.881
+
+Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
+  honest F1 with the inner threshold, complete years = 0.751 ± 0.022
+  partial year 2025                               = 0.832
+  train-validation gap at the threshold              = +0.032
+  optimism (inner F1 - outer F1)                     = +0.008
+  final threshold (inner folds of the final tuning, all years) = 0.450 (score used to rank the trials: 0.759; not the model's score)
+
+Threshold chosen on the inner folds of the final tuning: 0.450
+
+Submission file: results/classification\submission_oblique_random_forest_20261216_174853.csv
+
+
+SHAP global: média |SHAP| = variação média da probabilidade de voltar a comprar, em 300 compras do treino
+purchase_count_365d                      0.0418
+purchase_count_90d                       0.0329
+spend_365d                               0.0226
+prior_mean_gap_days                      0.0191
+prior_purchase_count                     0.0165
+Total Desc_ Linha                        0.0161
+customer_repurchase_rate_90d             0.0158
+days_since_previous_purchase             0.0134
+prior_max_purchase_value                 0.0128
+prior_total_spend                        0.0117
+recency_to_mean_gap_ratio                0.0105
+spend_90d                                0.0103
+spend_recent_share_90d                   0.0096
+Total a Pagar                            0.0081
+prior_std_gap_days                       0.0071
+purchase_rate_recent_vs_older_log_diff   0.0070
+salesperson_VLOOKUP Master 4             0.0065
+prior_std_purchase_value                 0.0055
+prior_min_purchase_value                 0.0047
+Custo                                    0.0044
+customer_tenure_days                     0.0033
+prior_mean_purchase_value                0.0028
+purchase_month                           0.0027
+zone_transport_method                    0.0016
+N_ Detalhes                              0.0016
+transport_method                         0.0015
+Gráficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_bar.png, shap_beeswarm.png)
+
+SHAP local (probabilidade de voltar a comprar em 90 dias)
+
+Compra 10005633 (prevê pouco): probabilidade 0.259 -> previsão 0
+  base 0.578 + contribuições = probabilidade
+    purchase_count_365d                      = 1.0        -0.044
+    spend_365d                               = 84.55      -0.041
+    days_since_previous_purchase             = 225.0      -0.037
+    purchase_count_90d                       = 0.0        -0.034
+    prior_mean_gap_days                      = 157.09     -0.027
+
+Compra 10007107 (prevê muito): probabilidade 0.993 -> previsão 1
+  base 0.578 + contribuições = probabilidade
+    purchase_count_365d                      = 35.0       +0.131
+    purchase_count_90d                       = 10.0       +0.083
+    prior_purchase_count                     = 217.0      +0.051
+    prior_mean_gap_days                      = 11.2       +0.020
+    spend_365d                               = 34046.67   +0.019
+
+Gráficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_waterfall_<ID>.png)
+
+
+Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)
+Best hyperparameters: {'model__estimator__tree__max_depth': 5, 'model__estimator__tree__min_samples_leaf': 11, 'model__estimator__tree__max_features': 1.0, 'model__estimator__project__n_components': 19, 'model__max_samples': 0.9591681549612484, 'select__min_votes': 1}
+Best mean CV score:   0.759  (score used to rank the trials and pick the winner -- the best of all trials, so optimistic; not the model's score)
+
+Top 5 trials:
+ trial  mean f1  model__estimator__project__n_components  model__estimator__tree__max_depth model__estimator__tree__max_features  model__estimator__tree__min_samples_leaf  model__max_samples  select__min_votes   std  threshold
+    18    0.759                                       19                                  5                                1.000                                        11               0.959                  1 0.035      0.450
+    13    0.758                                       18                                  5                                1.000                                        28               0.958                  1 0.035      0.450
+    22    0.758                                       20                                  8                                1.000                                        10               0.859                  1 0.041      0.400
+    23    0.758                                       20                                  8                                1.000                                        11               0.966                  1 0.030      0.450
+    19    0.758                                       19                                  5                                1.000                                        20               0.875                  1 0.036      0.450
+
+Features kept: 26 of 81
+numeric__Total a Pagar
+numeric__Total Desc_ Linha
+numeric__Custo
+numeric__N_ Detalhes
+numeric__days_since_previous_purchase
+numeric__customer_tenure_days
+numeric__prior_purchase_count
+numeric__prior_total_spend
+numeric__prior_mean_purchase_value
+numeric__prior_std_purchase_value
+numeric__prior_min_purchase_value
+numeric__prior_max_purchase_value
+numeric__prior_mean_gap_days
+numeric__prior_std_gap_days
+numeric__recency_to_mean_gap_ratio
+numeric__purchase_rate_recent_vs_older_log_diff
+numeric__spend_recent_share_90d
+numeric__purchase_count_90d
+numeric__purchase_count_365d
+numeric__spend_90d
+numeric__spend_365d
+numeric__purchase_month
+numeric__customer_repurchase_rate_90d
+categorical_onehot__salesperson_VLOOKUP Master 4
+categorical_target__transport_method
+categorical_target__zone_transport_method

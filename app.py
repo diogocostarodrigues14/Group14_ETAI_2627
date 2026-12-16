@@ -96,7 +96,7 @@ def carregar_modelo(data_ficheiro):
 @st.cache_data
 def carregar_treino():
     config, _, _, _ = carregar_modelo(os.path.getmtime(caminho_modelo()))
-    # A mesma preparação do main_teste2.py (linhas vazias, limpeza, X/y).
+    # A mesma preparação do classification_main.py (linhas vazias, limpeza, X/y).
     X, y, _, _ = prepare_purchases(load_data(config["data"]["train_path"]), config, training=True)
     return X, y
 

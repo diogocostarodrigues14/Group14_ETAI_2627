@@ -1,0 +1,153 @@
+Run: 20261216_172828
+Model: xgboost  params={'random_state': 42, 'n_jobs': -1, 'eval_metric': 'logloss', 'tree_method': 'hist', 'n_estimators': 105, 'learning_rate': 0.03242192488997563, 'max_depth': 2, 'min_child_weight': 7.030061016420385, 'subsample': 0.6041330749153995, 'colsample_bytree': 0.9412386907271931, 'reg_lambda': 3.0670011180301517}
+Preprocessing: encoder=onehot  scaler=robust  numeric imputer=median
+Upper percentile cap: q=0.99  columns=['prior_mean_purchase_value', 'spend_365d', 'prior_max_purchase_value', 'prior_total_spend']
+CV: yearly expanding window  date_column=purchase_date  initial_train_years=4  gap_days=90
+  validation years: [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+Metrics: ['accuracy', 'balanced_accuracy', 'precision', 'recall', 'f1', 'fbeta_2', 'roc_auc', 'average_precision']  selection metric: f1
+Feature selection: VoteSelector, min_votes=1 (final, from tuning)
+Tuning: Optuna, 30 trials, nested yearly CV (inner initial_train_years=2; fold count varies by outer period)  random_state=42
+External test file: data/raw/test.csv  (predictions only; not used for model selection)
+============================================================
+
+Model artifact: models\pipeline_xgboost_20261216_172828.joblib
+
+Latest-model path: models/model.joblib
+
+Rows removed as mostly empty: 65
+
+Complete-year f1 at the inner threshold (honest): 0.753 ± 0.027 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+
+Partial year 2025 f1 at the inner threshold (honest): 0.810 (n=78)
+
+Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.753 ± 0.027   (partial 2025: 0.810, n=78)
+  precision          0.683 ± 0.057   (partial 2025: 0.701, n=78)
+  recall             0.844 ± 0.037   (partial 2025: 0.959, n=78)
+  accuracy           0.694 ± 0.034   (partial 2025: 0.718, n=78)
+  roc_auc            0.791 ± 0.032   (partial 2025: 0.814, n=78)
+  average_precision  0.843 ± 0.024   (partial 2025: 0.880, n=78)
+
+Best on the inner folds, per validation year (threshold + hyperparameters used):
+
+ validation_year  threshold  validation F1  n_estimators  learning_rate  max_depth  min_child_weight  subsample  colsample_bytree  reg_lambda  min_votes
+            2019        0.4         0.7542           188         0.0594          2             4.667      0.837            0.5232       3.086          1
+            2020        0.4         0.7473           124        0.04063          2             5.644     0.7763            0.6308       8.182          1
+            2021        0.4         0.7625           188         0.0594          2             4.667      0.837            0.5232       3.086          1
+            2022        0.4         0.7073           127        0.03435          2             15.75     0.6717            0.8566      0.7645          2
+            2023      0.425         0.7563           162        0.03512          3             4.846     0.8914            0.5218        1.24          2
+            2024      0.425         0.7889           103         0.0259          2             8.698     0.6215             0.877       4.233          1
+            2025        0.4         0.8103           105        0.03242          2              7.03     0.6041            0.9412       3.067          1
+
+Yearly scores at the threshold used:
+
+ validation_year   n  threshold  train F1  validation F1  gap train-val  gap tuning-val  precision  recall  accuracy  roc_auc  average_precision
+            2019 646      0.400     0.786          0.754          0.032           0.016      0.671   0.861     0.707    0.818              0.854
+            2020 670      0.400     0.771          0.747          0.023           0.015      0.660   0.862     0.654    0.733              0.822
+            2021 782      0.400     0.771          0.763          0.008          -0.012      0.702   0.834     0.715    0.818              0.864
+            2022 628      0.400     0.767          0.707          0.060           0.051      0.589   0.884     0.648    0.794              0.805
+            2023 767      0.425     0.768          0.756          0.012          -0.001      0.738   0.776     0.709    0.779              0.853
+            2024 757      0.425     0.745          0.789         -0.044          -0.034      0.740   0.844     0.728    0.802              0.860
+            2025  78      0.400     0.760          0.810         -0.050          -0.053      0.701   0.959     0.718    0.814              0.880
+
+Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
+  honest F1 with the inner threshold, complete years = 0.753 ± 0.027
+  partial year 2025                               = 0.810
+  train-validation gap at the threshold              = +0.015
+  optimism (inner F1 - outer F1)                     = +0.006
+  final threshold (inner folds of the final tuning, all years) = 0.400 (score used to rank the trials: 0.761; not the model's score)
+
+Threshold chosen on the inner folds of the final tuning: 0.400
+
+Submission file: results/classification\submission_xgboost_20261216_172828.csv
+
+
+SHAP global: média |SHAP| = variação média da probabilidade de voltar a comprar, em 300 compras do treino
+purchase_count_365d                      0.0771
+customer_repurchase_rate_90d             0.0544
+spend_365d                               0.0274
+Total Desc_ Linha                        0.0243
+purchase_count_90d                       0.0220
+spend_90d                                0.0111
+salesperson_VLOOKUP Master 4             0.0084
+prior_mean_gap_days                      0.0080
+zone_transport_method                    0.0077
+purchase_month                           0.0057
+prior_total_spend                        0.0035
+spend_recent_share_90d                   0.0035
+Total a Pagar                            0.0034
+days_since_previous_purchase             0.0032
+transport_method                         0.0031
+prior_max_purchase_value                 0.0027
+purchase_rate_recent_vs_older_log_diff   0.0023
+prior_purchase_count                     0.0022
+recency_to_mean_gap_ratio                0.0021
+prior_std_gap_days                       0.0014
+customer_tenure_days                     0.0006
+prior_min_purchase_value                 0.0002
+Custo                                    0.0002
+prior_mean_purchase_value                0.0002
+prior_std_purchase_value                 0.0001
+N_ Detalhes                              0.0000
+Gráficos: results/classification\explainability\xgboost_20261216_172828 (shap_bar.png, shap_beeswarm.png)
+
+SHAP local (probabilidade de voltar a comprar em 90 dias)
+
+Compra 10002568 (prevê pouco): probabilidade 0.250 -> previsão 0
+  base 0.568 + contribuições = probabilidade
+    purchase_count_365d                      = 1.0        -0.079
+    customer_repurchase_rate_90d             = 0.08       -0.067
+    spend_365d                               = 438.34     -0.035
+    Total Desc_ Linha                        = 1.11       -0.023
+    purchase_count_90d                       = 0.0        -0.020
+
+Compra 10005172 (prevê muito): probabilidade 0.953 -> previsão 1
+  base 0.568 + contribuições = probabilidade
+    purchase_count_365d                      = 34.0       +0.164
+    customer_repurchase_rate_90d             = 1.0        +0.056
+    purchase_count_90d                       = 11.0       +0.052
+    spend_365d                               = 31247.77   +0.028
+    Total Desc_ Linha                        = 776.99     +0.021
+
+Gráficos: results/classification\explainability\xgboost_20261216_172828 (shap_waterfall_<ID>.png)
+
+
+Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)
+Best hyperparameters: {'model__n_estimators': 105, 'model__learning_rate': 0.03242192488997563, 'model__max_depth': 2, 'model__min_child_weight': 7.030061016420385, 'model__subsample': 0.6041330749153995, 'model__colsample_bytree': 0.9412386907271931, 'model__reg_lambda': 3.0670011180301517, 'select__min_votes': 1}
+Best mean CV score:   0.761  (score used to rank the trials and pick the winner -- the best of all trials, so optimistic; not the model's score)
+
+Top 5 trials:
+ trial  mean f1  model__colsample_bytree  model__learning_rate  model__max_depth  model__min_child_weight  model__n_estimators  model__reg_lambda  model__subsample  select__min_votes   std  threshold
+    15    0.761                    0.941                 0.032                 2                    7.030                  105              3.067             0.604                  1 0.028      0.400
+    25    0.761                    0.893                 0.034                 2                    2.466                  109              2.757             0.614                  1 0.028      0.400
+    20    0.760                    0.901                 0.023                 2                    1.757                  100              2.547             0.610                  1 0.026      0.450
+    18    0.760                    0.994                 0.027                 2                    1.942                  115              4.474             0.647                  1 0.026      0.425
+    22    0.760                    0.826                 0.021                 2                    1.777                  114              2.705             0.601                  1 0.025      0.425
+
+Features kept: 26 of 81
+numeric__Total a Pagar
+numeric__Total Desc_ Linha
+numeric__Custo
+numeric__N_ Detalhes
+numeric__days_since_previous_purchase
+numeric__customer_tenure_days
+numeric__prior_purchase_count
+numeric__prior_total_spend
+numeric__prior_mean_purchase_value
+numeric__prior_std_purchase_value
+numeric__prior_min_purchase_value
+numeric__prior_max_purchase_value
+numeric__prior_mean_gap_days
+numeric__prior_std_gap_days
+numeric__recency_to_mean_gap_ratio
+numeric__purchase_rate_recent_vs_older_log_diff
+numeric__spend_recent_share_90d
+numeric__purchase_count_90d
+numeric__purchase_count_365d
+numeric__spend_90d
+numeric__spend_365d
+numeric__purchase_month
+numeric__customer_repurchase_rate_90d
+categorical_onehot__salesperson_VLOOKUP Master 4
+categorical_target__transport_method
+categorical_target__zone_transport_method

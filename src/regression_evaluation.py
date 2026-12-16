@@ -24,7 +24,7 @@ def _score_regression(y_true, prediction) -> dict:
 
 
 def validate_pipeline(config, pipeline, X, y, model_name, *, tuned=False, trials=None):
-    """Use main_teste2's default or nested evaluation, scoring spend in euros."""
+    """Use classification_main's default or nested evaluation, scoring spend in euros."""
     cv = _splitter(config)
     folds = list(cv.split(X, y))
     if not folds:

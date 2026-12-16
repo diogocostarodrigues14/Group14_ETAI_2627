@@ -40,7 +40,8 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
             f"nested CV  random_state={tuning['random_state']}"
         )
     selection = config.get("feature_selection") or {}
-    selection_line = (f"VoteSelector, min_votes={selection.get('min_votes', 2)} (before tuning)"
+    selection_line = (f"VoteSelector, min_votes={selection.get('min_votes', 2)}"
+                      f"{' (final, from tuning)' if tuning.get('enabled') else ''}"
                       if selection.get("enabled") else "off")
     percentile_cap = config.get("preprocessing", {}).get("percentile_cap", {})
     cap_columns = percentile_cap.get("columns", [])

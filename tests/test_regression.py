@@ -354,7 +354,7 @@ def test_joint_training_forces_both_searches_off_without_editing_yaml(tmp_path, 
     calls = []
 
     def classifier(command, **kwargs):
-        assert Path(command[1]).name == "main_teste2.py"
+        assert Path(command[1]).name == "classification_main.py"
         effective = yaml.safe_load(Path(command[2]).read_text(encoding="utf-8"))
         assert effective["model"] == shared["model"]
         assert effective["tuning"]["enabled"] is False
