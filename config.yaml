@@ -23,63 +23,19 @@ data:
 
 model:
   type: hist_gradient_boosting
-  # Modelo final: hiperparâmetros escolhidos pelo tuning (nested, 30 trials) na run 20261216_163900.
+  # Final model: hyperparameters chosen by tuning (nested, 30 trials) in run 20261216_163900.
   params:
     {max_iter: 111, learning_rate: 0.03756321122206133, max_leaf_nodes: 3, min_samples_leaf: 29, l2_regularization: 3.3029856575305754, max_bins: 128, early_stopping: false, random_state: 42}
     
-  # Other models' params, to swap in. class_weight "balanced" weights each class by 1 / its frequency
-  
-  #hist_gradient_boosting
-  #{max_iter: 129, learning_rate: 0.027094232438875925, max_leaf_nodes: 5, min_samples_leaf: 19, l2_regularization: 5.641958617626551, max_bins: 128, early_stopping: false, random_state: 42}
-  # (GradientBoostingClassifier and GaussianNB have no class_weight).
-  # logistic_regression:    {max_iter: 2000, class_weight: balanced}
-
-  #tentativa1
-  #C: 0.008
-    #l1_ratio: 0
-    #solver: saga
-   # max_iter: 5000
-    #random_state: 42
-  
-  #tentativa2
-  # C: 0.008
-  # penalty: l2
-  # solver: lbfgs
-  # max_iter: 2000
-  # random_state: 42.....
-
-  # naive_bayes:            {}
-  # decision_tree:          {random_state: 42, class_weight: balanced}
-  # random_forest:          {n_estimators: 200, random_state: 42, n_jobs: -1, class_weight: balanced}
-  # oblique_random_forest:  {n_estimators: 200, n_components: 10, random_state: 42, n_jobs: -1}
-    #n_estimators: 300
-    #n_components: 4
-    #density: "auto"
-    #max_depth: 4
-    #min_samples_leaf: 47
-    #max_features: "sqrt"
-    #random_state: 42
-    #n_jobs: -1
-
-  # adaboost:               {max_depth: 1, n_estimators: 200, learning_rate: 1.0, random_state: 42}
-  # hist_gradient_boosting: {random_state: 42, class_weight: balanced}
-  # gradient_boosting:      {random_state: 42}
-  # xgboost:                {n_estimators: 300, learning_rate: 0.05, max_depth: 4, random_state: 42, n_jobs: -1}       # Restrição adicional para a redução mínima de perda para fazer uma divisão  
-    #n_estimators: 217
-    #learning_rate: 0.0426
-    #max_depth: 2
-    #min_child_weight: 6.17
-    #subsample: 0.767
-    #colsample_bytree: 0.94
-    #reg_lambda: 1.0
-    #reg_alpha: 0.1
-    #gamma: 1.0
-    #random_state: 42
-    #n_jobs: -1
-  
-  # hist_gradient_boosting:  {max_iter: 150,learning_rate: 0.03,max_leaf_nodes: 10,min_samples_leaf: 40,l2_regularization: 5.0,max_bins: 128,early_stopping: false,random_state: 42}
-  # {max_iter: 140,learning_rate: 0.025406298741227296,max_leaf_nodes: 5,min_samples_leaf: 26,l2_regularization: 5.659662282118162,max_bins: 128,early_stopping: false,random_state: 42}
-  # mlp: {hidden_layer_sizes: [32, 16], activation: "relu", solver: "adam", alpha: 0.1, learning_rate_init: 0.001, max_iter: 500, early_stopping: false, random_state: 42}
+  # To run with tuning (tuning.enabled: true), change model.type and put in params the
+  # model's FIXED parameters (the ones not in its search space); tuning chooses the rest.
+  # Fixed parameters used in the six runs of the README (section 5):
+  # hist_gradient_boosting: {max_bins: 128, early_stopping: false, random_state: 42}
+  # random_forest:          {n_estimators: 250, random_state: 42, n_jobs: -1}
+  # logistic_regression:    {penalty: l2, solver: lbfgs, max_iter: 3000}
+  # xgboost:                {random_state: 42, n_jobs: -1, eval_metric: logloss, tree_method: hist}
+  # adaboost:               {random_state: 42}
+  # oblique_random_forest:  {n_estimators: 250, random_state: 42, n_jobs: -1}
 
 
 split:

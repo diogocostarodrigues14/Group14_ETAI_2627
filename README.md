@@ -71,7 +71,6 @@ It runs the nested yearly cross-validation (honest scores, thresholds and overfi
 | `python classification_main.py` | Classification only (B or C, depending on `tuning.enabled`). |
 | `python regression_main.py` | Regression only: yearly validation of the spend model, final fit and spend predictions. Needs the saved classifier. |
 | `streamlit run app.py` | Interactive app (opens at http://localhost:8501): predictions, predicted spend, customer history, seasonality, SHAP explanations and threshold analysis. |
-| `python -m pytest tests -q` | Unit tests. |
 
 The `results/` folder is created automatically and is not stored in the repository. Of `models/`, only the two final models are stored.
 
@@ -109,15 +108,15 @@ The `results/` folder is created automatically and is not stored in the reposito
 
 **Results** (each model links to its full run report in [reports/classification/](reports/classification/); same features, same splits, 30 trials each; all metrics honest, mean ± std over 2019–2024; precision, recall and F1 at each year's inner threshold):
 
-| Model | F1 | Precision | Recall | ROC AUC | Train − val gap | Optimism | Final threshold | Features kept |
-|---|---|---|---|---|---|---|---|---|
-| [Hist gradient boosting](reports/classification/run_20261216_163900.txt) | **0.756 ± 0.028** | 0.683 | 0.852 | 0.793 | −0.000 | +0.002 | 0.425 | 16 |
-| [Random forest](reports/classification/run_20261216_164908.txt) | 0.755 ± 0.028 | 0.695 | 0.832 | 0.791 | +0.015 | +0.006 | 0.425 | 16 |
-| [XGBoost](reports/classification/run_20261216_172828.txt) | 0.753 ± 0.027 | 0.683 | 0.844 | 0.791 | +0.015 | +0.006 | 0.400 | 26 |
-| [Oblique random forest](reports/classification/run_20261216_174853.txt) | 0.751 ± 0.022 | 0.699 | 0.815 | 0.791 | +0.032 | +0.008 | 0.450 | 26 |
-| [Logistic regression](reports/classification/run_20261216_170541.txt) | 0.748 ± 0.023 | 0.703 | 0.802 | 0.788 | +0.001 | +0.010 | 0.425 | 26 |
-| [AdaBoost](reports/classification/run_20261216_173818.txt) | 0.746 ± 0.021 | 0.724 | 0.776 | 0.785 | −0.016 | +0.011 | 0.475 | 26 |
-| *No model (always "returns")* | *0.713* | | | | | | | |
+| Model | F1 | Precision | Recall | ROC AUC | Train − val gap | Optimism | Final threshold | Min votes | Features kept |
+|---|---|---|---|---|---|---|---|---|---|
+| [Hist gradient boosting](reports/classification/run_20261216_163900.txt) | **0.756 ± 0.028** | 0.683 | 0.852 | 0.793 | −0.000 | +0.002 | 0.425 | 2 | 16 |
+| [Random forest](reports/classification/run_20261216_164908.txt) | 0.755 ± 0.028 | 0.695 | 0.832 | 0.791 | +0.015 | +0.006 | 0.425 | 2 | 16 |
+| [XGBoost](reports/classification/run_20261216_172828.txt) | 0.753 ± 0.027 | 0.683 | 0.844 | 0.791 | +0.015 | +0.006 | 0.400 | 1 | 26 |
+| [Oblique random forest](reports/classification/run_20261216_174853.txt) | 0.751 ± 0.022 | 0.699 | 0.815 | 0.791 | +0.032 | +0.008 | 0.450 | 1 | 26 |
+| [Logistic regression](reports/classification/run_20261216_170541.txt) | 0.748 ± 0.023 | 0.703 | 0.802 | 0.788 | +0.001 | +0.010 | 0.425 | 1 | 26 |
+| [AdaBoost](reports/classification/run_20261216_173818.txt) | 0.746 ± 0.021 | 0.724 | 0.776 | 0.785 | −0.016 | +0.011 | 0.475 | 1 | 26 |
+| *No model (always "returns")* | *0.713* | | | | | | | | |
 
 **Reading the table**
 
