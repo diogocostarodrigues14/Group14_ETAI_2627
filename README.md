@@ -47,29 +47,37 @@ python main.py predict
 
 It loads `models/model.joblib` (final classifier, with its threshold 0.425) and `models/regression.joblib` (spend model), predicts the 986 purchases of `data/raw/test.csv` and writes the Kaggle submission and the combined file with the predicted spend (section 3). For another file with the same columns: `python main.py predict --input purchases.csv`.
 
-### B. Rebuild the final models (about 1–2 minutes, no tuning)
+### B. Rebuild the final models (under a minute, no tuning)
 
 ```
 python main.py
 ```
 
-`python main.py` never tunes: whatever `tuning.enabled` says in `config.yaml` or `config_regression.yaml`, **only the final models are trained**. For the classifier, that is the hist gradient boosting with the parameters and threshold written in `config.yaml`, which were chosen by the tuning run [20261216_163900](reports/classification/run_20261216_163900.txt). It is refitted on all the training data and gives exactly the same model as that run. No new cross-validation is done for the classifier, because the parameters were already chosen using those years and the score would be optimistic; the report shows the honest score of the tuning run instead (F1 0.756 ± 0.028). The spend model is then refitted the same way, with the fixed parameters of `config_regression.yaml` and no cross-validation either (its report shows the honest MAE €1,362.68 ± 147.20 from section 6). Both models are saved and the prediction files are written.
+`python main.py` never tunes: whatever `tuning.enabled` says in `config.yaml` or `config_regression.yaml`, **only the final models are trained**. For the classifier, that is the hist gradient boosting with the parameters and threshold written in `config.yaml`, which were chosen by the tuning run [20261216_163900](reports/classification/run_20261216_163900.txt). It is refitted on all the training data and gives exactly the same model as that run. No new cross-validation is done for the classifier, because the parameters were already chosen using those years and the score would be optimistic; the report shows the honest score of the tuning run instead (F1 0.756 ± 0.028). The spend model is then refitted the same way, with the fixed parameters of `config_regression.yaml` and no cross-validation either (its report shows the honest MAE €1,362.68 ± 147.20 of the tuning run [20261217_123444](reports/regression/run_20261217_123444.txt) that chose its parameters; section 6). Both models are saved and the prediction files are written.
 
-### C. Repeat the model assessment (10–30 minutes per model)
+### C. Repeat the model assessment (5–30 minutes per model)
 
-To reproduce the comparison of section 5 for one model:
+**Classification** (section 5), 10–30 minutes per model:
 
 1. In `config.yaml`, set `tuning.enabled: true` and `model.type` to the model (for example `random_forest`); its search space is under `tuning.search_spaces`.
 2. Run `python classification_main.py`.
 
-It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/`. The reports of the six compared models are in [reports/classification/](reports/classification/). `python main.py` ignores `tuning.enabled`, but a run of `classification_main.py` saves its model as `models/model.joblib`, replacing the delivered classifier: afterwards set `tuning.enabled: false` again and run `python main.py` to rebuild it. The regression tuning (`python regression_main.py --stage tuned`, section 6) writes to its own folder and never replaces `models/regression.joblib`.
+It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/`. The reports of the six compared models are in [reports/classification/](reports/classification/). `python main.py` ignores `tuning.enabled`, but a run of `classification_main.py` saves its model as `models/model.joblib`, replacing the delivered classifier: afterwards set `tuning.enabled: false` again and run `python main.py` to rebuild it.
+
+**Regression** (section 6), about 5 minutes:
+
+```
+python regression_main.py --stage tuned
+```
+
+It runs the nested yearly cross-validation (30 Optuna trials per year) and the final search on all years, with no change to `config_regression.yaml`. Everything goes to its own folder, `results/regression/runs/<model>_tuned_<id>/` (report, yearly scores, parameters, model and predictions), so it never replaces `models/regression.joblib`. The report of the delivered model's tuning run is [reports/regression/run_20261217_123444.txt](reports/regression/run_20261217_123444.txt).
 
 ### Other commands
 
 | Command | What it does |
 |---|---|
 | `python classification_main.py` | Classification only (B or C, depending on `tuning.enabled`). |
-| `python regression_main.py` | Regression only: final fit of the spend model and the combined predictions (with `--stage tuned`: new Optuna search with nested yearly validation). Needs the saved classifier. |
+| `python regression_main.py` | Regression only: final fit of the spend model and the combined predictions (with `--stage tuned`: see C). The predictions need the saved classifier, because spend is only predicted for purchases it classifies as 1. |
 | `streamlit run app.py` | Interactive app (opens at http://localhost:8501): predictions, predicted spend, customer history, seasonality, SHAP explanations and threshold analysis. |
 
 The `results/` folder is created automatically and is not stored in the repository. Of `models/`, only the two final models are stored.
@@ -83,16 +91,19 @@ The `results/` folder is created automatically and is not stored in the reposito
 | `results/classification/run_<run>.txt` | Run report. Without tuning: the honest score of the tuning run, kept features and SHAP summary. With tuning: honest metrics, threshold and hyperparameters chosen for each validation year, overfitting checks and the final tuning. |
 | `results/classification/runs.csv` | One line per run, to compare runs side by side. |
 | `results/classification/explainability/<model>_<run>/` | SHAP bar, beeswarm and two waterfall plots, plus `shap_global.csv`. |
-| `results/regression/` | Regression report (honest score, parameters and kept features), selected features and SHAP plots (`explainability/`). |
+| `results/regression/run_<run>.txt` | Regression report of `python main.py`: parameters, kept features and the honest score of the tuning run (no CV). |
+| `results/regression/runs/<model>_tuned_<id>/` | Everything from a regression tuning run (C): report with the nested yearly scores, `yearly_results.csv`, parameters, model and predictions. |
+| `results/regression/explainability/` | SHAP plots of the spend model (when `explain.enabled` is true in `config_regression.yaml`). |
 | `results/combined/combined_predictions.csv` | All test purchases with the repurchase decision and, when it is 1, the predicted spend (`ID`, `repeat_purchase_90d`, `spend_next_90d`). |
 | `models/model.joblib`, `models/regression.joblib` | The trained classifier (with its threshold) and spend model. |
+| [reports/classification/](reports/classification/), [reports/regression/](reports/regression/) | Stored in the repository: the tuning run reports behind sections 5 and 6 (the six compared classifiers and the delivered spend model). |
 
 ## 4. Configuration
 
 | File | Content |
 |---|---|
 | [config.yaml](config.yaml) | Data paths, cleaning rules, imputation, features, model and parameters, threshold, tuning, temporal CV and SHAP settings. The preprocessing sections are shared by both tasks. |
-| [config_regression.yaml](config_regression.yaml) | Spend model, its parameters, feature selection, tuning and SHAP settings. |
+| [config_regression.yaml](config_regression.yaml) | Spend model, its parameters (from the tuning run in `reports/regression/`), its honest score, feature selection, tuning and SHAP settings. |
 | [requirements.txt](requirements.txt), [pyproject.toml](pyproject.toml), [uv.lock](uv.lock) | Package requirements (pip and uv). |
 
 ## 5. Model assessment strategy (classification)

@@ -61,16 +61,14 @@ def predict_saved(config, *, model=None, input_path=None, output=None, supplied=
                    or output.resolve().is_relative_to((root / settings["results_dir"]).resolve())):
         raise ValueError("Choose a separate CSV outside the release and input data.")
     artifact = joblib.load(path)
-    name = artifact["selected_model"]
     run = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    results = root / settings["results_dir"]
-    destination = output or results / f"submission_{name}_{run}.csv"
+    # Spend goes only to the combined file (and to --output if one is given).
     combined = root / settings["combined_path"]
-    if joint and input_path:
+    if input_path:
         combined = combined.with_name(f"combined_predictions_{run}.csv")
     return save_predictions(
-        config, artifact["pipeline"], pd.read_csv(source), destination, supplied=supplied,
-        combined_path=combined if joint else None,
+        config, artifact["pipeline"], pd.read_csv(source), output, supplied=supplied,
+        combined_path=combined,
         classification_path=combined.parent / f"submission_classification_{run}.csv" if joint else None,
     )
 
@@ -112,9 +110,12 @@ def main(argv=None):
     separate = args.command == "train" or saved is not None or args.model_name is not None or tune
     folder = new_run(config, f"{name}_{stage}") if separate else root / settings["results_dir"]
     model_path = folder / "regression.joblib" if separate else root / settings["model_path"]
+    scores = None
     if args.command == "run" and not saved:
         print(f"Model: {name} | metric: MAE | parameters: {stage}", flush=True)
-        scores = evaluate_models(config, X, y, model_names=[name], stages=(stage,), trials=args.trials)
+        # Without tuning the parameters already saw these years: no (optimistic) CV.
+        if tune:
+            scores = evaluate_models(config, X, y, model_names=[name], stages=(stage,), trials=args.trials)
     pipeline = fit_and_save(config, X, y, folder, name, stage, args.trials,
                             saved=saved, model_path=model_path)
     explain_if_enabled(config, args.config, model_path,
@@ -123,11 +124,10 @@ def main(argv=None):
         return
     submission = None
     if (root / config["classifier_path"]).is_file():
-        submission = folder / f"submission_{name}_{run}.csv"
+        submission = folder / "combined_predictions.csv" if separate else root / settings["combined_path"]
         save_predictions(
-            config, pipeline, pd.read_csv(root / config["data"]["test_path"]), submission,
-            supplied=args.classification,
-            combined_path=folder / "combined_predictions.csv" if separate else root / settings["combined_path"],
+            config, pipeline, pd.read_csv(root / config["data"]["test_path"]), None,
+            supplied=args.classification, combined_path=submission,
         )
     else:
         print("Classifier missing. Run python main.py to generate conditional predictions.")
