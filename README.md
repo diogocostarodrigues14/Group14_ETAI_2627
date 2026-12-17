@@ -62,7 +62,7 @@ python main.py
 1. In `config.yaml`, set `tuning.enabled: true` and `model.type` to the model (for example `random_forest`); its search space is under `tuning.search_spaces`.
 2. Run `python classification_main.py`.
 
-It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/`. The reports of the six compared models are in [reports/classification/](reports/classification/). `python main.py` ignores `tuning.enabled`, but a run of `classification_main.py` saves its model as `models/model.joblib`, replacing the delivered classifier: afterwards set `tuning.enabled: false` again and run `python main.py` to rebuild it.
+It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/` and the model in `models/pipeline_<model>_<run>.joblib`. The reports of the six compared models are in [reports/classification/](reports/classification/). Set `tuning.enabled: false` again afterwards.
 
 **Regression** (section 6), about 5 minutes:
 
@@ -70,7 +70,9 @@ It runs the nested yearly cross-validation (honest scores, thresholds and overfi
 python regression_main.py --stage tuned
 ```
 
-It runs the nested yearly cross-validation (30 Optuna trials per year) and the final search on all years, with no change to `config_regression.yaml`. Everything goes to its own folder, `results/regression/runs/<model>_tuned_<id>/` (report, yearly scores, parameters, model and predictions), so it never replaces `models/regression.joblib`. The report of the delivered model's tuning run is [reports/regression/run_20261217_123444.txt](reports/regression/run_20261217_123444.txt).
+It runs the nested yearly cross-validation (30 Optuna trials per year) and the final search on all years, with no change to `config_regression.yaml`. Everything goes to its own folder, `results/regression/runs/<model>_tuned_<id>/` (report, yearly scores, parameters, model and predictions). The report of the delivered model's tuning run is [reports/regression/run_20261217_123444.txt](reports/regression/run_20261217_123444.txt).
+
+**Tuning runs never replace the delivered models** (`models/model.joblib`, `models/regression.joblib`), and `python main.py` always rebuilds them from the configs. To deliver another model, write its parameters (and, for the classifier, its threshold) in the config and run `python main.py`.
 
 ### Other commands
 
@@ -79,6 +81,13 @@ It runs the nested yearly cross-validation (30 Optuna trials per year) and the f
 | `python classification_main.py` | Classification only (B or C, depending on `tuning.enabled`). |
 | `python regression_main.py` | Regression only: final fit of the spend model and the combined predictions (with `--stage tuned`: see C). The predictions need the saved classifier, because spend is only predicted for purchases it classifies as 1. |
 | `streamlit run app.py` | Interactive app (opens at http://localhost:8501): predictions, predicted spend, customer history, seasonality, SHAP explanations and threshold analysis. |
+
+**Changing the model used by the app.** The app always uses the delivered models, `models/model.joblib` and `models/regression.joblib`. To show another model:
+
+1. Write its hyperparameters by hand in `config.yaml` (`model.type`, `model.params`, `feature_selection.min_votes` and the threshold in `tuning.threshold`) or in `config_regression.yaml` (`model.type`, `model.params` and `feature_selection.min_votes`). The values chosen by a tuning run are at the end of its report.
+2. Run `python main.py` to rebuild the models, then reload the app page (it picks up the new model files by itself).
+
+If you change the parameters, also update `final_run` and `honest_f1` / `honest_mae` in the config, so the reports keep pointing to the right tuning run.
 
 The `results/` folder is created automatically and is not stored in the repository. Of `models/`, only the two final models are stored.
 

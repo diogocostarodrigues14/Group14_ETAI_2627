@@ -34,8 +34,12 @@ def load_config() -> dict:
 
 
 def fit_save_predict(pipeline, X_dev, y_dev, df_test, config, model_type, run,
-                     decision_threshold, selection_enabled):
-    """Treina o modelo final com todos os dados, grava-o (com o threshold) e gera a submissão."""
+                     decision_threshold, selection_enabled, replace_delivered=True):
+    """Treina o modelo final com todos os dados, grava-o (com o threshold) e gera a submissão.
+
+    replace_delivered=False (runs de tuning): grava só models/pipeline_<modelo>_<run>.joblib
+    e não substitui o modelo entregue (output.model_path), tal como na regressão.
+    """
     test_path = df_test is not None
     kept_features, transformed_features = [], []
     pipeline.fit(X_dev, y_dev)
@@ -56,15 +60,19 @@ def fit_save_predict(pipeline, X_dev, y_dev, df_test, config, model_type, run,
         "run": run,
     }
     joblib.dump(artifact, model_path)
-    latest_model_path = output_config.get(
+    delivered_path = output_config.get(
         "model_path",
         os.path.join(models_dir, "model.joblib"),
     )
-    os.makedirs(os.path.dirname(latest_model_path) or ".", exist_ok=True)
-    joblib.dump(artifact, latest_model_path)
+    if replace_delivered:
+        os.makedirs(os.path.dirname(delivered_path) or ".", exist_ok=True)
+        joblib.dump(artifact, delivered_path)
+        latest_model_path = delivered_path
+    else:
+        latest_model_path = f"{delivered_path} not replaced (tuning run)"
     print(
         f"Model artifact saved to '{model_path}' "
-        f"(latest model: '{latest_model_path}')"
+        f"(delivered model: '{latest_model_path}')"
     )
 
     submission_path = None
@@ -205,7 +213,7 @@ def main():
         print("\n" + honest_note)
         sections = [
             f"Model artifact: {model_path}",
-            f"Latest-model path: {latest_model_path}",
+            f"Delivered model: {latest_model_path}",
             f"Rows removed as mostly empty: {n_empty}",
             honest_note,
             f"Threshold from config: {decision_threshold:.3f}",
@@ -511,9 +519,10 @@ def main():
     metrics_summary = "\n".join(metrics_lines)
     print("\n" + metrics_summary)
 
+    # Run de tuning: não substitui o modelo entregue (models/model.joblib).
     model_path, latest_model_path, submission_path, kept_features, transformed_features = fit_save_predict(
         pipeline, X_dev, y_dev, df_test if test_path else None, config, model_type, run,
-        decision_threshold, selection_enabled,
+        decision_threshold, selection_enabled, replace_delivered=False,
     )
     output_config = config.get("output", {})
     headline_metric = "f1_thr" if tuning_enabled else selection_metric
@@ -526,7 +535,7 @@ def main():
     )
     report_sections = [
         f"Model artifact: {model_path}",
-        f"Latest-model path: {latest_model_path}",
+        f"Delivered model: {latest_model_path}",
         f"Rows removed as mostly empty: {n_empty}",
         (
             f"Complete-year {headline_label}: "
