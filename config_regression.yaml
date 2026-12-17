@@ -25,7 +25,7 @@ regression:
   combined_path: results/combined/combined_predictions.csv
 
 explain:                 # SHAP (src/regression_explainability.py); corre no fim do regression_main
-  enabled: false
+  enabled: true
   n_rows: 300            # compras com recompra do treino explicadas (gráfico global)
   n_background: 80       # compras que definem a "compra média" do SHAP
   random_state: 42
