@@ -45,7 +45,7 @@ The two final models are stored in the repository, so the test set can be predic
 python main.py predict
 ```
 
-It loads `models/model.joblib` (final classifier, with its threshold 0.425) and `models/regression.joblib` (spend model), predicts the 986 purchases of `data/raw/test.csv` and writes the Kaggle submission, the spend predictions and the combined file (section 3). For another file with the same columns: `python main.py predict --input purchases.csv`.
+It loads `models/model.joblib` (final classifier, with its threshold 0.425) and `models/regression.joblib` (spend model), predicts the 986 purchases of `data/raw/test.csv` and writes the Kaggle submission and the combined file with the predicted spend (section 3). For another file with the same columns: `python main.py predict --input purchases.csv`.
 
 ### B. Rebuild the final models (about 1–2 minutes, no tuning)
 
@@ -53,7 +53,7 @@ It loads `models/model.joblib` (final classifier, with its threshold 0.425) and 
 python main.py
 ```
 
-With `tuning.enabled: false` (the default in `config.yaml`) **only the final model is trained**: the hist gradient boosting with the parameters and threshold written in `config.yaml`, which were chosen by the tuning run [20261216_163900](reports/classification/run_20261216_163900.txt). It is refitted on all the training data and gives exactly the same model as that run. No new cross-validation is done for the classifier, because the parameters were already chosen using those years and the score would be optimistic; the report shows the honest score of the tuning run instead (F1 0.756 ± 0.028). The spend model is then refitted with the fixed parameters of `config_regression.yaml`, both models are saved and all prediction files are written.
+`python main.py` never tunes: whatever `tuning.enabled` says in `config.yaml` or `config_regression.yaml`, **only the final models are trained**. For the classifier, that is the hist gradient boosting with the parameters and threshold written in `config.yaml`, which were chosen by the tuning run [20261216_163900](reports/classification/run_20261216_163900.txt). It is refitted on all the training data and gives exactly the same model as that run. No new cross-validation is done for the classifier, because the parameters were already chosen using those years and the score would be optimistic; the report shows the honest score of the tuning run instead (F1 0.756 ± 0.028). The spend model is then refitted the same way, with the fixed parameters of `config_regression.yaml` and no cross-validation either (its report shows the honest MAE €1,362.68 ± 147.20 from section 6). Both models are saved and the prediction files are written.
 
 ### C. Repeat the model assessment (10–30 minutes per model)
 
@@ -62,14 +62,14 @@ To reproduce the comparison of section 5 for one model:
 1. In `config.yaml`, set `tuning.enabled: true` and `model.type` to the model (for example `random_forest`); its search space is under `tuning.search_spaces`.
 2. Run `python classification_main.py`.
 
-It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/`. The reports of the six compared models are in [reports/classification/](reports/classification/). Set `tuning.enabled: false` again afterwards, so that `python main.py` keeps rebuilding the final model.
+It runs the nested yearly cross-validation (honest scores, thresholds and overfitting checks per year), then the final tuning on all years, and saves the report in `results/classification/`. The reports of the six compared models are in [reports/classification/](reports/classification/). `python main.py` ignores `tuning.enabled`, but a run of `classification_main.py` saves its model as `models/model.joblib`, replacing the delivered classifier: afterwards set `tuning.enabled: false` again and run `python main.py` to rebuild it. The regression tuning (`python regression_main.py --stage tuned`, section 6) writes to its own folder and never replaces `models/regression.joblib`.
 
 ### Other commands
 
 | Command | What it does |
 |---|---|
 | `python classification_main.py` | Classification only (B or C, depending on `tuning.enabled`). |
-| `python regression_main.py` | Regression only: yearly validation of the spend model, final fit and spend predictions. Needs the saved classifier. |
+| `python regression_main.py` | Regression only: final fit of the spend model and the combined predictions (with `--stage tuned`: new Optuna search with nested yearly validation). Needs the saved classifier. |
 | `streamlit run app.py` | Interactive app (opens at http://localhost:8501): predictions, predicted spend, customer history, seasonality, SHAP explanations and threshold analysis. |
 
 The `results/` folder is created automatically and is not stored in the repository. Of `models/`, only the two final models are stored.
@@ -83,8 +83,8 @@ The `results/` folder is created automatically and is not stored in the reposito
 | `results/classification/run_<run>.txt` | Run report. Without tuning: the honest score of the tuning run, kept features and SHAP summary. With tuning: honest metrics, threshold and hyperparameters chosen for each validation year, overfitting checks and the final tuning. |
 | `results/classification/runs.csv` | One line per run, to compare runs side by side. |
 | `results/classification/explainability/<model>_<run>/` | SHAP bar, beeswarm and two waterfall plots, plus `shap_global.csv`. |
-| `results/regression/` | Spend predictions (`ID`, `spend_next_90d`) for the purchases predicted as 1, report, yearly scores, selected features and SHAP plots (`explainability/`). |
-| `results/combined/combined_predictions.csv` | All test purchases with the repurchase decision and, when it is 1, the predicted spend. |
+| `results/regression/` | Regression report (honest score, parameters and kept features), selected features and SHAP plots (`explainability/`). |
+| `results/combined/combined_predictions.csv` | All test purchases with the repurchase decision and, when it is 1, the predicted spend (`ID`, `repeat_purchase_90d`, `spend_next_90d`). |
 | `models/model.joblib`, `models/regression.joblib` | The trained classifier (with its threshold) and spend model. |
 
 ## 4. Configuration
@@ -127,3 +127,28 @@ The `results/` folder is created automatically and is not stored in the reposito
 - 2022 is the hardest year for every model: it has the lowest repurchase rate (48 % against 52–63 % in the other years).
 
 **Final choice.** The delivered classifier is the **hist gradient boosting** model (highest honest F1, no overfitting, threshold 0.425). Its parameters and threshold are in `config.yaml`, and `python main.py` rebuilds it exactly. The random forest, practically tied and from a different family, was used only as a second Kaggle submission.
+
+## 6. Model assessment strategy (regression)
+
+- **Population:** only purchases where the customer returned and the spend is known (3,425 purchases).
+- **Metric:** MAE in euros. The spend is skewed (median €986, mean €1,922), so absolute error is preferred; RMSE and R² are reported too.
+- **Validation:** the same yearly expanding window as the classification (2019–2024, 90-day gap). The tuned models were tuned with Optuna (30 trials) inside each year's training window.
+- **Features:** 29 candidates, kept by voting (random forest, gradient boosting and Lasso).
+
+Full comparison in [notebooks/03_regression_experiments.ipynb](notebooks/03_regression_experiments.ipynb), mean over 2019–2024:
+
+| Model | Setting | MAE | MAE SD | RMSE | R² |
+|---|---|---|---|---|---|
+| Random forest | default | €1,357.50 | €180.16 | €2,187.82 | 0.352 |
+| **[Random forest](reports/regression/run_20261217_123444.txt)** | **tuned** | **€1,362.68** | €147.20 | €2,196.39 | 0.351 |
+| Gradient boosting | tuned | €1,366.47 | €153.18 | €2,199.52 | 0.342 |
+| Decision tree | tuned | €1,413.77 | €157.32 | €2,232.74 | 0.321 |
+| Gradient boosting | default | €1,417.83 | €186.04 | €2,320.91 | 0.253 |
+| Ridge | tuned | €1,433.16 | €161.35 | €2,335.75 | 0.272 |
+| Decision tree | default | €1,439.09 | €163.74 | €2,280.54 | 0.286 |
+| Ridge | default | €1,537.12 | €115.93 | €2,431.01 | 0.207 |
+| *Median (no model)* | *baseline* | *€1,704.70* | *€246.68* | *€3,000.14* | *−0.188* |
+
+**Final choice.** Random forest, the best family (both settings at the top, about 20 % better than the median baseline). The delivered model is the **tuned** version: the default one is only €5 better on average (0.4 %, far less than the year-to-year variation), while the tuned one won 4 of the 6 years and is more stable (SD €147 vs €180). Its parameters come from the final Optuna search on all years (135 trees, 6 features kept; [config_regression.yaml](config_regression.yaml)), so its honest score is the tuned row: **MAE €1,362.68**.
+
+**Tuning run of the delivered model.** `python regression_main.py --stage tuned` repeats this procedure (nested yearly CV with 30 Optuna trials per year, then the final search on all years) and writes everything to its own folder in `results/regression/runs/`, without touching `models/regression.joblib`. Its report, [reports/regression/run_20261217_123444.txt](reports/regression/run_20261217_123444.txt), gives the same honest MAE (€1,362.68 ± 147.20, per year from €1,201 to €1,581, against €1,705 for the median baseline) and ends with exactly the parameters of `config_regression.yaml`, so the delivered model is the result of this search.

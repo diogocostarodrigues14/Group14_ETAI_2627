@@ -291,8 +291,9 @@ with st.sidebar:
     with st.container(border=True):
         st.markdown(
             f"**Classification** {type(pipeline.named_steps['model']).__name__}  \n"
-            f"**Run** {run}  \n"
             f"**Chosen threshold** {threshold_modelo}"
+            + (f"  \n**Features** {int(pipeline.named_steps['select'].get_support().sum())}"
+               if "select" in pipeline.named_steps else "")
         )
         if tem_regressao:
             st.markdown(
@@ -303,11 +304,11 @@ with st.sidebar:
             st.caption("No regression model: run `python main.py` to train it.")
     ficheiro = st.file_uploader("Purchases file (test.csv format)", type="csv")
     thr = st.slider(
-        "Threshold", 0.05, 0.95, threshold_modelo, 0.025,
+        "Threshold", 0.05, 0.95, threshold_modelo, 0.025, format="%.3f",
         help="Probability from which the model predicts 1 (will buy again).",
     )
     if thr != threshold_modelo:
-        st.caption(f"⚠️ Different from the threshold chosen in CV ({threshold_modelo}).")
+        st.caption(f"⚠️ Different from the threshold chosen by the tuning ({threshold_modelo}).")
 
 if ficheiro is not None:
     dados, origem = pd.read_csv(ficheiro), ficheiro.name
@@ -330,8 +331,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-aba_prev, aba_gasto, aba_cli, aba_saz, aba_expl, aba_thr = st.tabs(
-    ["📋 Predictions", "💶 Spend", "👤 Customer", "📅 Seasonality", "🔍 Explain", "🎚️ Threshold"]
+aba_prev, aba_gasto, aba_cli, aba_expl, aba_saz, aba_thr = st.tabs(
+    ["📋 Predictions", "💶 Spend", "👤 Customer", "🔍 Explain", "📅 Seasonality", "🎚️ Threshold"]
 )
 
 # ---------------------------------------------------------------- previsões
@@ -434,40 +435,6 @@ with aba_gasto:
             st.dataframe(voltam.sort_values("spend", ascending=False).head(20)[["ID", *colunas_gasto]],
                          hide_index=True, column_config=colunas_gasto)
 
-            st.divider()
-            st.markdown("#### Overall: what drives the predicted spend")
-            if st.button("Compute SHAP", key="shap_gasto_btn") or st.session_state.get("shap_gasto") == (origem, thr):
-                st.session_state["shap_gasto"] = (origem, thr)
-                sv_g = shap_global_gasto(dados, tuple(voltam.ID))
-                s1, s2 = st.columns(2)
-                with s1:
-                    plt.figure()
-                    shap.plots.bar(sv_g, max_display=12, show=False)
-                    plt.title("Mean importance (|effect| in €)", fontsize=11)
-                    st.pyplot(plt.gcf()); plt.close()
-                with s2:
-                    plt.figure()
-                    shap.plots.beeswarm(sv_g, max_display=12, show=False)
-                    plt.title("Direction of the effect (each dot = 1 purchase)", fontsize=11)
-                    st.pyplot(plt.gcf()); plt.close()
-                st.caption(
-                    "Left: features that move the predicted spend the most, on average, in euros. Right: red = high "
-                    "feature value, blue = low value; right of 0 increases the predicted spend, left of 0 decreases "
-                    f"it. Computed on up to 300 of the {len(voltam)} purchases predicted to return."
-                )
-
-            st.divider()
-            st.markdown("#### One purchase: why does it have this predicted spend?")
-            r1, r2 = st.columns([3, 1])
-            escolha_g = r1.selectbox(
-                "Purchase (sorted from highest to lowest predicted spend)",
-                voltam.sort_values("spend", ascending=False).ID,
-                format_func=lambda i: f"{i} · customer {voltam.set_index('ID').loc[i, 'customer_id']} · "
-                                      f"€{voltam.set_index('ID').loc[i, 'spend']:,.0f}",
-            )
-            n_g = r2.number_input("Number of features", 3, 12, 6, key="n_gasto")
-            if st.button("Explain this spend"):
-                explicar_gasto(dados, escolha_g, n_g)
 
 # ---------------------------------------------------------------- cliente
 with aba_cli:
@@ -564,6 +531,86 @@ with aba_cli:
     if st.button("Explain this purchase", key="bt_cliente"):
         explicar_compra(dados, id_c, n_c, thr)
 
+# ---------------------------------------------------------------- explicar
+with aba_expl:
+    st.markdown("### 🛒 Classification: will the customer return?")
+    st.markdown("#### Overall: what drives the predictions for this file")
+    if st.button("Compute SHAP (≈15 s)") or st.session_state.get("shap_feito") == origem:
+        st.session_state["shap_feito"] = origem
+        sv = shap_global(dados)
+        g1, g2 = st.columns(2)
+        with g1:
+            plt.figure()
+            shap.plots.bar(sv, max_display=12, show=False)
+            plt.title("Mean importance (|effect| on probability)", fontsize=11)
+            st.pyplot(plt.gcf()); plt.close()
+        with g2:
+            plt.figure()
+            shap.plots.beeswarm(sv, max_display=12, show=False)
+            plt.title("Direction of the effect (each dot = 1 purchase)", fontsize=11)
+            st.pyplot(plt.gcf()); plt.close()
+        st.caption(
+            "Left: features that move the probability the most, on average. Right: red = high feature value, "
+            "blue = low value; right of 0 increases the repurchase probability, left of 0 decreases it. "
+            "Computed on up to 300 purchases from the file."
+        )
+
+    st.divider()
+    st.markdown("#### One purchase: why does this customer have this probability?")
+    p1, p2 = st.columns([3, 1])
+    escolha = p1.selectbox(
+        "Purchase (sorted from lowest to highest probability)",
+        res.sort_values("probability").ID,
+        format_func=lambda i: f"{i} · customer {res.set_index('ID').loc[i, 'customer_id']} · "
+                              f"p = {res.set_index('ID').loc[i, 'probability']:.2f}",
+    )
+    n_feat = p2.number_input("Number of features", 5, 20, 10)
+    if st.button("Explain"):
+        explicar_compra(dados, escolha, n_feat, thr)
+
+    st.divider()
+    st.markdown("### 💶 Regression: how much will they spend?")
+    if not tem_regressao:
+        st.info("There is no regression model yet. Run `python main.py` to train both models.")
+    else:
+        voltam = res.dropna(subset=["spend"])
+        if not len(voltam):
+            st.caption("No purchase is predicted to return with the current threshold.")
+        else:
+            st.markdown("#### Overall: what drives the predicted spend")
+            if st.button("Compute SHAP", key="shap_gasto_btn") or st.session_state.get("shap_gasto") == (origem, thr):
+                st.session_state["shap_gasto"] = (origem, thr)
+                sv_g = shap_global_gasto(dados, tuple(voltam.ID))
+                s1, s2 = st.columns(2)
+                with s1:
+                    plt.figure()
+                    shap.plots.bar(sv_g, max_display=12, show=False)
+                    plt.title("Mean importance (|effect| in €)", fontsize=11)
+                    st.pyplot(plt.gcf()); plt.close()
+                with s2:
+                    plt.figure()
+                    shap.plots.beeswarm(sv_g, max_display=12, show=False)
+                    plt.title("Direction of the effect (each dot = 1 purchase)", fontsize=11)
+                    st.pyplot(plt.gcf()); plt.close()
+                st.caption(
+                    "Left: features that move the predicted spend the most, on average, in euros. Right: red = high "
+                    "feature value, blue = low value; right of 0 increases the predicted spend, left of 0 decreases "
+                    f"it. Computed on up to 300 of the {len(voltam)} purchases predicted to return."
+                )
+
+            st.divider()
+            st.markdown("#### One purchase: why does it have this predicted spend?")
+            r1, r2 = st.columns([3, 1])
+            escolha_g = r1.selectbox(
+                "Purchase (sorted from highest to lowest predicted spend)",
+                voltam.sort_values("spend", ascending=False).ID,
+                format_func=lambda i: f"{i} · customer {voltam.set_index('ID').loc[i, 'customer_id']} · "
+                                      f"€{voltam.set_index('ID').loc[i, 'spend']:,.0f}",
+            )
+            n_g = r2.number_input("Number of features", 3, 12, 6, key="n_gasto")
+            if st.button("Explain this spend"):
+                explicar_gasto(dados, escolha_g, n_g)
+
 # ---------------------------------------------------------------- sazonalidade
 with aba_saz:
     st.markdown("#### In which months do customers return most?")
@@ -609,52 +656,19 @@ with aba_saz:
     grafico((barras_m + linha_media).properties(height=260))
     st.caption(f"Dashed line = average across all months ({media:.0%}).")
 
-# ---------------------------------------------------------------- explicar
-with aba_expl:
-    st.markdown("#### Overall: what drives the predictions for this file")
-    if st.button("Compute SHAP (≈15 s)") or st.session_state.get("shap_feito") == origem:
-        st.session_state["shap_feito"] = origem
-        sv = shap_global(dados)
-        g1, g2 = st.columns(2)
-        with g1:
-            plt.figure()
-            shap.plots.bar(sv, max_display=12, show=False)
-            plt.title("Mean importance (|effect| on probability)", fontsize=11)
-            st.pyplot(plt.gcf()); plt.close()
-        with g2:
-            plt.figure()
-            shap.plots.beeswarm(sv, max_display=12, show=False)
-            plt.title("Direction of the effect (each dot = 1 purchase)", fontsize=11)
-            st.pyplot(plt.gcf()); plt.close()
-        st.caption(
-            "Left: features that move the probability the most, on average. Right: red = high feature value, "
-            "blue = low value; right of 0 increases the repurchase probability, left of 0 decreases it. "
-            "Computed on up to 300 purchases from the file."
-        )
-
-    st.divider()
-    st.markdown("#### One purchase: why does this customer have this probability?")
-    p1, p2 = st.columns([3, 1])
-    escolha = p1.selectbox(
-        "Purchase (sorted from lowest to highest probability)",
-        res.sort_values("probability").ID,
-        format_func=lambda i: f"{i} · customer {res.set_index('ID').loc[i, 'customer_id']} · "
-                              f"p = {res.set_index('ID').loc[i, 'probability']:.2f}",
-    )
-    n_feat = p2.number_input("Number of features", 5, 20, 10)
-    if st.button("Explain"):
-        explicar_compra(dados, escolha, n_feat, thr)
-
 # ---------------------------------------------------------------- threshold
 with aba_thr:
     st.markdown("#### How the threshold changes the metrics")
+    honest_f1 = config.get("tuning", {}).get("honest_f1")
     st.caption(
-        "Uses the out-of-fold predictions of the temporal CV (each purchase predicted by a model that only saw "
-        "earlier years), with the final parameters fixed, so it is slightly optimistic. "
-        "The threshold is the one in the sidebar. "
-        f"The model's threshold ({threshold_modelo}) was chosen during tuning, on the nested CV predictions, "
-        "not optimised on the model already trained on all data, to be more honest. "
-        "So the peak of this chart may not match it exactly."
+        f"**How the model's threshold ({threshold_modelo}) was chosen:** by the tuning, together with the "
+        "hyperparameters, using only the inner folds (each candidate is scored by its F1 at the best threshold "
+        "between 0.30 and 0.60; ties go to the higher threshold). It was not chosen on this chart.  \n"
+        "**This chart:** out-of-fold predictions of the yearly CV (each purchase predicted by a model that only "
+        "saw earlier years), with the final parameters fixed. Those parameters were chosen with all years, so "
+        "these values are optimistic: use them to see how F1, precision and recall move with the threshold "
+        "(the one in the sidebar), not as the model's score."
+        + (f"  \n**Honest score** (nested CV, complete years 2019-2024): F1 {honest_f1}." if honest_f1 else "")
     )
     oof = oof_pronto("oof_thr")
     if oof is not None:
@@ -698,7 +712,7 @@ with aba_thr:
             lambda g: pd.Series({"F1": f1_score(g.y, g.pred), "Purchases": len(g)}), include_groups=False
         ).reset_index()
         st.markdown("#### F1 by validation year")
-        st.caption("With the current threshold. Lighter bars: incomplete year (fewer than 300 purchases), unreliable.")
+        st.caption("With the current threshold and the final parameters (optimistic, as above). Lighter bars: incomplete year (fewer than 300 purchases), unreliable.")
         barras_a = alt.Chart(por_ano).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, color=AZUL,
                                                width=alt.RelativeBandSize(0.6)).encode(
             x=alt.X("ano:O", title=None, axis=alt.Axis(labelAngle=0)),

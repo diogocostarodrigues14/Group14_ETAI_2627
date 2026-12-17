@@ -6,7 +6,7 @@ model:
   # Change type to select a different regressor and its own parameters.
   type: random_forest
   params:
-    # Best final Optuna trial (30 trials, 20261215_171434). Reuse without search.
+    # Chosen by the tuning run 20261217_123444 (30 trials; reports/regression/). Reused without search.
     random_forest:
       n_estimators: 135
       max_features: 0.9321717760533803
@@ -41,6 +41,10 @@ feature_selection:
 
 tuning:
   enabled: false  # Only enable to run a new search with regression_main.py.
+  # With tuning off there is no cross-validation (the parameters above already saw those years,
+  # so a CV would be optimistic). The report shows the honest score of the tuning run that chose them:
+  final_run: "20261217_123444"   # full report: reports/regression/run_20261217_123444.txt
+  honest_mae: "1362.68 ± 147.20"  # nested yearly CV, mean ± std over complete years 2019-2024
   n_trials: 30
   random_state: 42
   search_spaces:

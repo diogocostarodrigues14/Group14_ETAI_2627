@@ -121,20 +121,14 @@ def explain_if_enabled(config, config_path, model_path, output_dir):
 
 def save_report(config, folder, run, scores, metadata, removed, submission=None):
     """Keep the classification report format, ranking regression runs by ascending MAE."""
-    rows = scores.loc[scores.model.eq(metadata["selected_model"])]
-    floor = scores.loc[scores.model.eq("median"), "MAE"].mean()
-    years = rows.validation_year.tolist()
     features = metadata["selected_features"]
     calendar = config["yearly_cv"]
     tuned = metadata["n_trials"] > 0
     source = {"configured": "config_regression.yaml", "saved": "saved JSON",
               "tuned": "new Optuna search"}[metadata["stage"]]
-    table = rows[["validation_year", "train_mae", "MAE", "RMSE", "R2", "n_validation_returners"]]
     report = [
         f"Run: {run}",
         f"Model: {metadata['selected_model']} | metric: MAE | parameters: {source}",
-        f"Yearly expanding CV: {years[0]}-{years[-1]} | initial training: "
-        f"{calendar['initial_train_years']} calendar years | gap: {calendar['gap_days']} days",
         f"Rows removed as mostly empty: {removed}",
         f"Training purchases: {metadata['training_purchase_rows']} | "
         f"labelled returners: {metadata['regression_fit_rows']}",
@@ -143,23 +137,45 @@ def save_report(config, folder, run, scores, metadata, removed, submission=None)
         f"SHAP: {'on' if config['explain']['enabled'] else 'off'}",
         f"Final parameters: {metadata['best_params']}",
         f"Feature selection votes: {metadata['min_votes']}",
-        f"Median baseline MAE: {floor:.2f}",
-        "Nested yearly validation" if tuned else
-        "Fixed settings evaluated retrospectively. Selection may have used these years.",
-        f"Complete-year means | MAE: {rows.MAE.mean():.2f} | RMSE: {rows.RMSE.mean():.2f} | "
-        f"R2: {rows.R2.mean():.4f}",
-        "Scores by validation year",
-        table.to_string(index=False, float_format=lambda x: f"{x:.4f}"),
+    ]
+    if scores is None:
+        final_run = config["tuning"].get("final_run", "n/a")
+        report += [
+            "No cross-validation in this run: the parameters in config_regression.yaml were chosen "
+            "using these years, so a CV here would be optimistic.",
+            f"Honest score of these settings (nested yearly CV in the tuning run {final_run}, complete years "
+            f"2019-2024): MAE {config['tuning'].get('honest_mae', 'n/a')}",
+            f"Full report of that run: reports/regression/run_{final_run}.txt",
+        ]
+    else:
+        rows = scores.loc[scores.model.eq(metadata["selected_model"])]
+        floor = scores.loc[scores.model.eq("median"), "MAE"].mean()
+        years = rows.validation_year.tolist()
+        table = rows[["validation_year", "train_mae", "MAE", "RMSE", "R2", "n_validation_returners"]]
+        report += [
+            f"Yearly expanding CV: {years[0]}-{years[-1]} | initial training: "
+            f"{calendar['initial_train_years']} calendar years | gap: {calendar['gap_days']} days",
+            f"Median baseline MAE: {floor:.2f}",
+            "Nested yearly validation" if tuned else
+            "Fixed settings evaluated retrospectively. Selection may have used these years.",
+            f"Complete-year means | MAE: {rows.MAE.mean():.2f} | RMSE: {rows.RMSE.mean():.2f} | "
+            f"R2: {rows.R2.mean():.4f}",
+            "Scores by validation year",
+            table.to_string(index=False, float_format=lambda x: f"{x:.4f}"),
+        ]
+    report += [
         f"Features kept: {len(features)} of {len(config['preprocessing']['numeric_features'])}",
         *[f"  {feature}" for feature in features],
     ]
     if submission is not None:
-        report.append(f"Submission file: {submission.name}")
+        report.append(f"Predictions file: {submission}")
     path = folder / f"run_{run}.txt"
     report_text = "\n".join(report)
     path.write_text(report_text + "\n", encoding="utf-8")
     print(report_text)
     print(f"Full report saved to '{path}'")
+    if scores is None:
+        return
     scores.to_csv(folder / "yearly_results.csv", index=False)
     record = {
         "run": run, "data": config["data"]["train_path"], "model": metadata["selected_model"],

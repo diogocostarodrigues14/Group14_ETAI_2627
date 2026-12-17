@@ -1,0 +1,29 @@
+Run: 20261217_123444
+Model: random_forest | metric: MAE | parameters: new Optuna search
+Rows removed as mostly empty: 65
+Training purchases: 6469 | labelled returners: 3425
+Label maturity cutoff (exclusive): 2025-02-23
+Tuning: on | trials per search: 30
+SHAP: off
+Final parameters: {'model__estimator__n_estimators': 135, 'model__estimator__max_features': 0.9321717760533803, 'model__estimator__min_samples_leaf': 36, 'select__min_votes': 2}
+Feature selection votes: 2
+Yearly expanding CV: 2019-2024 | initial training: 4 calendar years | gap: 90 days
+Median baseline MAE: 1704.70
+Nested yearly validation
+Complete-year means | MAE: 1362.68 | RMSE: 2196.39 | R2: 0.3512
+Scores by validation year
+ validation_year  train_mae       MAE      RMSE     R2  n_validation_returners
+            2019  1005.7485 1580.7286 2533.8605 0.2039                     331
+            2020   924.2166 1299.8467 1776.5480 0.2280                     393
+            2021   932.9406 1370.2901 2263.5975 0.4485                     419
+            2022   946.1682 1238.3636 1743.9854 0.3980                     295
+            2023   981.2913 1485.8671 2830.2032 0.2933                     430
+            2024  1107.1498 1200.9596 2030.1655 0.5356                     403
+Features kept: 6 of 29
+  prior_total_spend
+  prior_mean_purchase_value
+  prior_std_purchase_value
+  spend_90d
+  spend_365d
+  purchase_month
+Predictions file: C:\Users\diogo\Trabalho_final_etai\results\regression\runs\random_forest_tuned_zals_8ai\combined_predictions.csv
