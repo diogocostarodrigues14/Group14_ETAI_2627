@@ -16,17 +16,17 @@ Latest-model path: models/model.joblib
 
 Rows removed as mostly empty: 65
 
-Complete-year f1 at the inner threshold (honest): 0.751 ± 0.022 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+Complete-year f1 at the inner threshold (honest): 0.751 ¬± 0.022 (years: [2019, 2020, 2021, 2022, 2023, 2024])
 
 Partial year 2025 f1 at the inner threshold (honest): 0.832 (n=78)
 
-Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
-  F1                 0.751 ± 0.022   (partial 2025: 0.832, n=78)
-  precision          0.699 ± 0.047   (partial 2025: 0.734, n=78)
-  recall             0.815 ± 0.048   (partial 2025: 0.959, n=78)
-  accuracy           0.701 ± 0.019   (partial 2025: 0.756, n=78)
-  roc_auc            0.791 ± 0.029   (partial 2025: 0.816, n=78)
-  average_precision  0.845 ± 0.017   (partial 2025: 0.881, n=78)
+Honest metrics, mean ¬± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.751 ¬± 0.022   (partial 2025: 0.832, n=78)
+  precision          0.699 ¬± 0.047   (partial 2025: 0.734, n=78)
+  recall             0.815 ¬± 0.048   (partial 2025: 0.959, n=78)
+  accuracy           0.701 ¬± 0.019   (partial 2025: 0.756, n=78)
+  roc_auc            0.791 ¬± 0.029   (partial 2025: 0.816, n=78)
+  average_precision  0.845 ¬± 0.017   (partial 2025: 0.881, n=78)
 
 Best on the inner folds, per validation year (threshold + hyperparameters used):
 
@@ -51,7 +51,7 @@ Yearly scores at the threshold used:
             2025  78      0.400     0.785          0.832         -0.047          -0.076      0.734   0.959     0.756    0.816              0.881
 
 Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
-  honest F1 with the inner threshold, complete years = 0.751 ± 0.022
+  honest F1 with the inner threshold, complete years = 0.751 ¬± 0.022
   partial year 2025                               = 0.832
   train-validation gap at the threshold              = +0.032
   optimism (inner F1 - outer F1)                     = +0.008
@@ -62,7 +62,7 @@ Threshold chosen on the inner folds of the final tuning: 0.450
 Submission file: results/classification\submission_oblique_random_forest_20261216_174853.csv
 
 
-SHAP global: mÈdia |SHAP| = variaÁ„o mÈdia da probabilidade de voltar a comprar, em 300 compras do treino
+SHAP global: m√©dia |SHAP| = varia√ß√£o m√©dia da probabilidade de voltar a comprar, em 300 compras do treino
 purchase_count_365d                      0.0418
 purchase_count_90d                       0.0329
 spend_365d                               0.0226
@@ -89,27 +89,27 @@ purchase_month                           0.0027
 zone_transport_method                    0.0016
 N_ Detalhes                              0.0016
 transport_method                         0.0015
-Gr·ficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_bar.png, shap_beeswarm.png)
+Gr√°ficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_bar.png, shap_beeswarm.png)
 
 SHAP local (probabilidade de voltar a comprar em 90 dias)
 
-Compra 10005633 (prevÍ pouco): probabilidade 0.259 -> previs„o 0
-  base 0.578 + contribuiÁıes = probabilidade
+Compra 10005633 (prev√™ pouco): probabilidade 0.259 -> previs√£o 0
+  base 0.578 + contribui√ß√µes = probabilidade
     purchase_count_365d                      = 1.0        -0.044
     spend_365d                               = 84.55      -0.041
     days_since_previous_purchase             = 225.0      -0.037
     purchase_count_90d                       = 0.0        -0.034
     prior_mean_gap_days                      = 157.09     -0.027
 
-Compra 10007107 (prevÍ muito): probabilidade 0.993 -> previs„o 1
-  base 0.578 + contribuiÁıes = probabilidade
+Compra 10007107 (prev√™ muito): probabilidade 0.993 -> previs√£o 1
+  base 0.578 + contribui√ß√µes = probabilidade
     purchase_count_365d                      = 35.0       +0.131
     purchase_count_90d                       = 10.0       +0.083
     prior_purchase_count                     = 217.0      +0.051
     prior_mean_gap_days                      = 11.2       +0.020
     spend_365d                               = 34046.67   +0.019
 
-Gr·ficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_waterfall_<ID>.png)
+Gr√°ficos: results/classification\explainability\oblique_random_forest_20261216_174853 (shap_waterfall_<ID>.png)
 
 
 Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)

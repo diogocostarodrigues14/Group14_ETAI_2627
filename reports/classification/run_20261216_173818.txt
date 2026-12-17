@@ -16,17 +16,17 @@ Latest-model path: models/model.joblib
 
 Rows removed as mostly empty: 65
 
-Complete-year f1 at the inner threshold (honest): 0.746 ± 0.021 (years: [2019, 2020, 2021, 2022, 2023, 2024])
+Complete-year f1 at the inner threshold (honest): 0.746 ¬± 0.021 (years: [2019, 2020, 2021, 2022, 2023, 2024])
 
 Partial year 2025 f1 at the inner threshold (honest): 0.815 (n=78)
 
-Honest metrics, mean ± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
-  F1                 0.746 ± 0.021   (partial 2025: 0.815, n=78)
-  precision          0.724 ± 0.047   (partial 2025: 0.746, n=78)
-  recall             0.776 ± 0.057   (partial 2025: 0.898, n=78)
-  accuracy           0.709 ± 0.025   (partial 2025: 0.744, n=78)
-  roc_auc            0.785 ± 0.028   (partial 2025: 0.816, n=78)
-  average_precision  0.837 ± 0.021   (partial 2025: 0.886, n=78)
+Honest metrics, mean ¬± std over complete years [2019, 2020, 2021, 2022, 2023, 2024] (each year at its inner threshold)
+  F1                 0.746 ¬± 0.021   (partial 2025: 0.815, n=78)
+  precision          0.724 ¬± 0.047   (partial 2025: 0.746, n=78)
+  recall             0.776 ¬± 0.057   (partial 2025: 0.898, n=78)
+  accuracy           0.709 ¬± 0.025   (partial 2025: 0.744, n=78)
+  roc_auc            0.785 ¬± 0.028   (partial 2025: 0.816, n=78)
+  average_precision  0.837 ¬± 0.021   (partial 2025: 0.886, n=78)
 
 Best on the inner folds, per validation year (threshold + hyperparameters used):
 
@@ -51,7 +51,7 @@ Yearly scores at the threshold used:
             2025  78      0.475     0.737          0.815         -0.078          -0.063      0.746   0.898     0.744    0.816              0.886
 
 Threshold chosen on the inner folds only (the outer year only evaluates; per-year values in 'Yearly scores at the threshold used')
-  honest F1 with the inner threshold, complete years = 0.746 ± 0.021
+  honest F1 with the inner threshold, complete years = 0.746 ¬± 0.021
   partial year 2025                               = 0.815
   train-validation gap at the threshold              = -0.016
   optimism (inner F1 - outer F1)                     = +0.011
@@ -62,7 +62,7 @@ Threshold chosen on the inner folds of the final tuning: 0.475
 Submission file: results/classification\submission_adaboost_20261216_173818.csv
 
 
-SHAP global: mÈdia |SHAP| = variaÁ„o mÈdia da probabilidade de voltar a comprar, em 300 compras do treino
+SHAP global: m√©dia |SHAP| = varia√ß√£o m√©dia da probabilidade de voltar a comprar, em 300 compras do treino
 purchase_count_365d                      0.0621
 customer_repurchase_rate_90d             0.0242
 Total Desc_ Linha                        0.0132
@@ -89,27 +89,27 @@ prior_max_purchase_value                 0.0000
 prior_mean_gap_days                      0.0000
 purchase_month                           0.0000
 transport_method                         0.0000
-Gr·ficos: results/classification\explainability\adaboost_20261216_173818 (shap_bar.png, shap_beeswarm.png)
+Gr√°ficos: results/classification\explainability\adaboost_20261216_173818 (shap_bar.png, shap_beeswarm.png)
 
 SHAP local (probabilidade de voltar a comprar em 90 dias)
 
-Compra 10003899 (prevÍ pouco): probabilidade 0.403 -> previs„o 0
-  base 0.551 + contribuiÁıes = probabilidade
+Compra 10003899 (prev√™ pouco): probabilidade 0.403 -> previs√£o 0
+  base 0.551 + contribui√ß√µes = probabilidade
     purchase_count_365d                      = 2.0        -0.059
     customer_repurchase_rate_90d             = 0.39       -0.026
     spend_365d                               = 1539.45    -0.016
     Total Desc_ Linha                        = 0.0        -0.015
     spend_90d                                = 0.0        -0.011
 
-Compra 10003478 (prevÍ muito): probabilidade 0.867 -> previs„o 1
-  base 0.551 + contribuiÁıes = probabilidade
+Compra 10003478 (prev√™ muito): probabilidade 0.867 -> previs√£o 1
+  base 0.551 + contribui√ß√µes = probabilidade
     purchase_count_365d                      = 25.0       +0.213
     purchase_count_90d                       = 12.0       +0.029
     customer_repurchase_rate_90d             = 0.88       +0.028
     Total Desc_ Linha                        = 265.63     +0.015
     spend_365d                               = 9172.29    +0.013
 
-Gr·ficos: results/classification\explainability\adaboost_20261216_173818 (shap_waterfall_<ID>.png)
+Gr√°ficos: results/classification\explainability\adaboost_20261216_173818 (shap_waterfall_<ID>.png)
 
 
 Final tuning on all years (chooses the final hyperparameters and threshold; no outer year, so its score is optimistic) (30 Optuna trials, metric: f1)

@@ -38,10 +38,6 @@ model:
   # oblique_random_forest:  {n_estimators: 250, random_state: 42, n_jobs: -1}
 
 
-split:
-  test_size: 0
-  random_state: 42
-
 output:
   results_dir: "results/classification"
   scoreboard: "results/classification/runs.csv"
@@ -231,8 +227,6 @@ preprocessing:
     - spend_90d
     - spend_365d
 
-# Apartir daqui está o config do COMPAS
-
 cv:
   scoring: "f1"
   n_jobs: -1                                         # -1 = all CPU cores
@@ -292,20 +286,6 @@ tuning:
       model__l2_regularization: {type: float, low: 2, high: 10.0, log: true}
     naive_bayes:
       model__var_smoothing: {type: float, low: 0.000000000001, high: 0.1, log: true}
-    #xgboost:
-      #model__n_estimators: {type: int, low: 100, high: 600, log: true}
-      #model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
-      #model__max_depth: {type: int, low: 1, high: 8}
-      #model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
-      #model__subsample: {type: float, low: 0.5, high: 1.0}
-      #model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
-      #model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
-      #model__reg_alpha: {type: float, low: 0.001, high: 10.0, log: true}
-      #model__gamma: {type: float, low: 0.0, high: 5.0}
-    #xgboost:
-      #model__reg_lambda: {type: float, low: 0.3, high: 3.0, log: true}
-      #model__reg_alpha: {type: float, low: 0.01, high: 1.0, log: true}
-      #model__gamma: {type: float, low: 0.0, high: 3.0}
     xgboost:
       model__n_estimators: {type: int, low: 100, high: 400, log: true}
       model__learning_rate: {type: float, low: 0.02, high: 0.08, log: true}

@@ -1,19 +1,13 @@
 
-from logging import config
-
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit, train_test_split
 from sklearn.preprocessing import (
     OneHotEncoder, OrdinalEncoder, StandardScaler, MinMaxScaler, RobustScaler,
 )
 from category_encoders import CountEncoder
-from sklearn.model_selection import train_test_split
-# Adiciona isto no topo do ficheiro onde está o teu build_preprocessor
 from src.custom_transformers import (
     CustomerRepurchaseRate,
     DeducaoExata,
@@ -25,11 +19,6 @@ from src.custom_transformers import (
 
 def empty_row_share(df: pd.DataFrame, columns: list) -> pd.Series:
     return df[columns].isna().mean(axis=1)
-
-def empty_row_threshold_check(df: pd.DataFrame, columns: list, thresholds=(0.5, 0.7, 0.8, 0.9, 0.95, 1.0)) -> pd.DataFrame:
-    """How many rows are removed at each threshold. A plateau around the chosen value means the rule is not fragile."""
-    share = empty_row_share(df, columns)
-    return pd.DataFrame({"min_missing_share": thresholds, "rows": [int((share >= t).sum()) for t in thresholds]})
 
 def drop_empty_rows(df: pd.DataFrame, columns: list = None, min_missing_share: float = 0.9):
     cols = columns if columns is not None else df.columns.tolist()
@@ -106,19 +95,6 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
     out = out.drop(columns=columns_to_drop)
 
-    return out
-
-def drop_duplicate_rows(df: pd.DataFrame, id_column: str = None) -> pd.DataFrame:
-    """
-    TRAINING DATA ONLY (week 4). Drops exact duplicate rows and repeated ids (keeping
-    the first), so the same person can't be counted twice -- or land in both the
-    development and the locked test set. Must run *before* `split_dev_test()`.
-
-    Never call this on data you're predicting for: every row there needs a prediction.
-    """
-    out = df.drop_duplicates()
-    if id_column and id_column in out.columns:
-        out = out.drop_duplicates(subset=id_column, keep="first")
     return out
 
 def add_new_customer_flag(df: pd.DataFrame, columns: list, name: str):
@@ -204,47 +180,6 @@ _ENCODERS = {
     "target": lambda seed: TemporalTargetEncoder(),
 }
 
-def build_preprocessor(preprocessing_config: dict) -> ColumnTransformer:
-    """
-    Factory: builds a leak-safe ColumnTransformer for the chosen encoder/scaler pair --
-    read from `config.yaml`'s `preprocessing` section (chosen there, not hardcoded
-    here). Every encoder tolerates unseen
-    categories at transform time. Nothing is fit here: fitting happens later, on the
-    training part of each CV fold only, because this object is placed *inside* the
-    model's sklearn Pipeline (see main.py).
-    """
-    encoder_name = preprocessing_config["encoder"]
-    scaler_name = preprocessing_config["scaler"]
-    numeric_features = preprocessing_config["numeric_features"]
-    categorical_features = preprocessing_config["categorical_features"]
-    mnar_indicator_sources = preprocessing_config.get("mnar_indicator_sources", [])
-    imputation = preprocessing_config.get("imputation", {})
-
-    scaler_factory = _SCALERS[scaler_name]
-    scaler = scaler_factory() if callable(scaler_factory) else scaler_factory
-    seed = preprocessing_config.get("random_state")
-    if encoder_name == "target":
-        encoder = _ENCODERS[encoder_name](seed)
-    else:
-        encoder = _ENCODERS[encoder_name](seed)
-
-    numeric_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("numeric_strategy", "median"))),
-        ("scale", scaler),
-    ])
-    categorical_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=imputation.get("categorical_strategy", "most_frequent"))),
-        ("encode", encoder),
-    ])
-
-    indicator_cols = [f"{c}_was_missing" for c in mnar_indicator_sources]
-
-    return ColumnTransformer([
-        ("numeric", numeric_pipeline, numeric_features),
-        ("categorical", categorical_pipeline, categorical_features),
-        ("indicators", "passthrough", indicator_cols),
-    ])
-
 def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
 
@@ -316,7 +251,7 @@ class FeatureEngineeringTransformer(BaseEstimator, TransformerMixin):
         return add_engineered_features(X)
 
 
-def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
+def build_preprocessor(preprocessing_config: dict) -> Pipeline:
     
     # 1. Ler as configurações do YAML
     encoder_name = preprocessing_config["encoder"]
@@ -451,11 +386,3 @@ def build_preprocessor2(preprocessing_config: dict) -> Pipeline:
     final_pipeline = Pipeline(preprocessing_steps)
 
     return final_pipeline
-
-
-def split_dev_test(X, y, extras, test_size: float, random_state: int):
-    
-    X_dev, X_test, y_dev, y_test, extras_dev, extras_test = train_test_split(
-        X, y, extras, test_size=test_size, random_state=random_state, stratify=y
-    )
-    return X_dev, X_test, y_dev, y_test, extras_dev, extras_test

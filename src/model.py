@@ -9,7 +9,7 @@ from sklearn.naive_bayes import GaussianNB
 from sklearn.neural_network import MLPClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.pipeline import Pipeline
-from src.preprocessing import build_preprocessor2
+from src.preprocessing import build_preprocessor
 from sklearn.random_projection import SparseRandomProjection
 from xgboost import XGBClassifier
 from sklearn.feature_selection import SelectorMixin
@@ -103,7 +103,7 @@ class VoteSelector(SelectorMixin, BaseEstimator):
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict = None,
                    memory=None) -> Pipeline:
     # Build a scikit-learn pipeline with preprocessing, optional feature selection, and a model.
-    steps = [("prep", build_preprocessor2(preprocessing_config))]
+    steps = [("prep", build_preprocessor(preprocessing_config))]
     if selection_config and selection_config.get("enabled", False):
         steps.append(("select", VoteSelector(min_votes=selection_config.get("min_votes", 2),
                                              random_state=selection_config.get("random_state"))))

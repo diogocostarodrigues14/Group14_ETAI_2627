@@ -4,7 +4,6 @@ Saving each run's results to disk.
 Printing to the terminal is fine while you're watching it happen, but it's gone the moment you scroll past it or close the window. This module writes the full report (accuracy, classification report, fairness table) to a timestamped file in `results/` instead, so youcan open it again later, or compare two runs side by side after changing something in config.yaml.
 """
 import os
-from datetime import datetime
 import pandas as pd
 
 def save_scores(path: str, row: dict) -> pd.DataFrame:
@@ -93,6 +92,6 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
         + "=" * 60 + "\n\n"
     )
 
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(header + report_text)
     return path
