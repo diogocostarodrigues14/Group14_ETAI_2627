@@ -155,6 +155,8 @@ The `results/` folder is created automatically and is not stored in the reposito
 - **Validation:** the same yearly expanding window as the classification (2019–2024, 90-day gap). The tuned models were tuned with Optuna (30 trials) inside each year's training window.
 - **Features:** 29 candidates, kept by voting (random forest, gradient boosting and Lasso).
 
+> **Note on the regression notebooks.** Notebooks 03 and 04 are stored already run, so their tables and plots can be read directly. Notebook 03 read the comparison results from an `experiments/` folder that is not part of the repository, so it cannot be re-run as it is, and its links to that folder do not open.
+
 Full comparison in [notebooks/03_regression_experiments.ipynb](notebooks/03_regression_experiments.ipynb), mean over 2019–2024:
 
 | Model | Setting | MAE | MAE SD | RMSE | R² |
