@@ -172,3 +172,14 @@ Full comparison in [notebooks/03_regression_experiments.ipynb](notebooks/03_regr
 **Final choice.** Random forest, the best family (both settings at the top, about 20 % better than the median baseline). The delivered model is the **tuned** version: the default one is only €5 better on average (0.4 %, far less than the year-to-year variation), while the tuned one won 4 of the 6 years and is more stable (SD €147 vs €180). Its parameters come from the final Optuna search on all years (135 trees, 6 features kept; [config_regression.yaml](config_regression.yaml)), so its honest score is the tuned row: **MAE €1,362.68**.
 
 **Tuning run of the delivered model.** `python regression_main.py --stage tuned` repeats this procedure (nested yearly CV with 30 Optuna trials per year, then the final search on all years) and writes everything to its own folder in `results/regression/runs/`, without touching `models/regression.joblib`. Its report, [reports/regression/run_20261217_123444.txt](reports/regression/run_20261217_123444.txt), gives the same honest MAE (€1,362.68 ± 147.20, per year from €1,201 to €1,581, against €1,705 for the median baseline) and ends with exactly the parameters of `config_regression.yaml`, so the delivered model is the result of this search.
+
+## 7. Final Kaggle submissions
+
+The two files submitted as final on Kaggle are stored in [final_submissions/](final_submissions/) (`ID`, `repeat_purchase_90d` for the 986 test purchases):
+
+| File | Model | Settings | Honest F1 (2019–2024) | Predicted 1 |
+|---|---|---|---|---|
+| [ATI_Group_14_Version_hist_gradient_boosting.csv](final_submissions/ATI_Group_14_Version_hist_gradient_boosting.csv) | **Hist gradient boosting** (main, the delivered model) | Tuning run [20261216_163900](reports/classification/run_20261216_163900.txt): threshold 0.425, `min_votes` 2, 16 features; the same parameters are in `config.yaml` | 0.756 ± 0.028 | 743 |
+| [ATI_Group_14_Version_random_forest.csv](final_submissions/ATI_Group_14_Version_random_forest.csv) | Random forest (extra) | Tuning run [20261216_164908](reports/classification/run_20261216_164908.txt): threshold 0.425, `min_votes` 2, 16 features | 0.755 ± 0.028 | 748 |
+
+The first file is exactly what `python main.py` and `python main.py predict` produce with the delivered model. Both were chosen by honest validation (section 5), not by the public leaderboard.
